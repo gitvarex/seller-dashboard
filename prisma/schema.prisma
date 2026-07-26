@@ -1,0 +1,243 @@
+// Seller Dashboard data model.
+//
+// SQLite has no native enum type, so status/kind columns are plain strings.
+// The allowed values live in src/lib/enums.ts and are enforced with zod at the
+// application boundary.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+// Prisma 7 takes the connection URL from prisma.config.ts for CLI/migrations,
+// and from the driver adapter in src/lib/db.ts at runtime.
+datasource db {
+  provider = "sqlite"
+}
+
+/// A physical unit of inventory. One Item can be listed on many marketplaces.
+model Item {
+  id             String  @id @default(cuid())
+  sku            String  @unique
+  title          String
+  description    String  @default("")
+  brand          String?
+  category       String?
+  condition      String  @default("USED_GOOD")
+  conditionNotes String?
+
+  // Acquisition
+  costBasis    Float     @default(0)
+  purchaseDate DateTime?
+  sourceName   String?
+
+  // Stock
+  quantity     Int     @default(1)
+  quantitySold Int     @default(0)
+  location     String?
+
+  // Pricing
+  listPrice Float?
+
+  // Shipping dimensions (oz / inches) — used to build marketplace payloads.
+  weightOz Float?
+  lengthIn Float?
+  widthIn  Float?
+  heightIn Float?
+
+  status String @default("DRAFT")
+
+  // AI-generated enrichment. `keywords` and `itemSpecifics` are JSON blobs.
+  keywords      Json?
+  itemSpecifics Json?
+  aiModel       String?
+  aiGeneratedAt DateTime?
+
+  // Rolled-up comp research, refreshed by the research provider.
+  compsQuery       String?
+  compsMedianPrice Float?
+  compsLowPrice    Float?
+  compsHighPrice   Float?
+  compsSoldCount   Int?
+  compsActiveCount Int?
+  compsSellThrough Float?
+  compsUpdatedAt   DateTime?
+
+  notes String?
+
+  photos       Photo[]
+  listings     Listing[]
+  sales        Sale[]
+  comps        Comp[]
+  transactions Transaction[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+model Photo {
+  id       String @id @default(cuid())
+  itemId   String
+  item     Item   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  url      String
+  filename String
+  mimeType String @default("image/jpeg")
+  width    Int?
+  height   Int?
+  bytes    Int?
+  position Int    @default(0)
+
+  createdAt DateTime @default(now())
+
+  @@index([itemId, position])
+}
+
+/// A per-marketplace listing derived from an Item.
+model Listing {
+  id          String @id @default(cuid())
+  itemId      String
+  item        Item   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  marketplace String
+  status      String @default("DRAFT")
+
+  externalId  String?
+  externalUrl String?
+
+  price    Float
+  quantity Int   @default(1)
+
+  /// The rendered marketplace-specific packet (title/description/specifics).
+  /// For export-only marketplaces this is what the user copies or downloads.
+  payload Json?
+
+  lastError    String?
+  publishedAt  DateTime?
+  endedAt      DateTime?
+  lastSyncedAt DateTime?
+
+  sales Sale[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([itemId, marketplace])
+  @@index([marketplace, status])
+}
+
+model Sale {
+  id          String   @id @default(cuid())
+  itemId      String
+  item        Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  listingId   String?
+  listing     Listing? @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  marketplace String
+  orderNumber String?
+
+  quantity Int @default(1)
+
+  // Money in
+  salePrice       Float
+  shippingCharged Float @default(0)
+  taxCollected    Float @default(0)
+
+  // Money out
+  marketplaceFees Float @default(0)
+  paymentFees     Float @default(0)
+  shippingCost    Float @default(0)
+  otherCosts      Float @default(0)
+
+  /// Cost of goods, snapshotted at sale time so later cost edits don't rewrite history.
+  costBasis Float @default(0)
+
+  soldAt        DateTime @default(now())
+  buyerName     String?
+  buyerLocation String?
+  notes         String?
+
+  transactions Transaction[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([soldAt])
+  @@index([marketplace])
+}
+
+/// Money ledger. `amount` is signed: positive = money in, negative = money out.
+model Transaction {
+  id          String   @id @default(cuid())
+  date        DateTime @default(now())
+  type        String
+  amount      Float
+  description String
+  category    String?
+  marketplace String?
+
+  itemId String?
+  item   Item?   @relation(fields: [itemId], references: [id], onDelete: SetNull)
+  saleId String?
+  sale   Sale?   @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  /// MANUAL entries are user-authored; AUTO entries are derived from sales and
+  /// are regenerated whenever the parent sale changes.
+  origin String @default("MANUAL")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([date])
+  @@index([type])
+}
+
+/// A single comparable listing found during price research.
+model Comp {
+  id          String    @id @default(cuid())
+  itemId      String
+  item        Item      @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  marketplace String
+  title       String
+  price       Float
+  shipping    Float     @default(0)
+  condition   String?
+  isSold      Boolean   @default(false)
+  soldAt      DateTime?
+  url         String?
+  imageUrl    String?
+  query       String
+
+  fetchedAt DateTime @default(now())
+
+  @@index([itemId, isSold])
+}
+
+/// OAuth / credential state for a marketplace. Tokens are encrypted at rest.
+model MarketplaceConnection {
+  id          String @id @default(cuid())
+  marketplace String @unique
+  status      String @default("DISCONNECTED")
+  environment String @default("SANDBOX")
+
+  accountName String?
+
+  accessTokenEnc   String?
+  refreshTokenEnc  String?
+  expiresAt        DateTime?
+  refreshExpiresAt DateTime?
+  scopes           String?
+
+  metadata  Json?
+  lastError String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// Free-form key/value app settings (fee rates, currency, defaults).
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
