@@ -39,10 +39,25 @@ export function formatMoney(value: number | null | undefined): string {
   return usd.format(Number.isFinite(value as number) ? (value as number) : 0);
 }
 
-/** Compact form for axis ticks and tight stat tiles: $1.2K. */
+/** Compact form for tight stat tiles: $1.2K above five figures. */
 export function formatMoneyCompact(value: number | null | undefined): string {
   const n = Number.isFinite(value as number) ? (value as number) : 0;
   return Math.abs(n) >= 10_000 ? usdCompact.format(n) : usd.format(n);
+}
+
+const usdWhole = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  maximumFractionDigits: 0,
+});
+
+/**
+ * Axis ticks: whole dollars, compact past five figures. Cents on an axis are
+ * noise — the tick's job is to give the eye a scale, not a precise reading.
+ */
+export function formatAxisMoney(value: number | null | undefined): string {
+  const n = Number.isFinite(value as number) ? (value as number) : 0;
+  return Math.abs(n) >= 10_000 ? usdCompact.format(n) : usdWhole.format(n);
 }
 
 export function formatPercent(ratio: number | null | undefined, digits = 1): string {

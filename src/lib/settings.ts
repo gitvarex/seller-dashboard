@@ -1,20 +1,15 @@
 import { prisma } from './db';
+import { SETTING_KEYS, type SettingKey } from './setting-keys';
 
 /**
- * Typed access to the AppSetting key/value table. Keys are namespaced by
- * subsystem so it stays legible as it grows.
+ * Server-side access to the AppSetting key/value table.
+ *
+ * The key names themselves live in ./setting-keys so client components can
+ * import them without pulling the database client into the browser bundle.
  */
 
-export const SETTING_KEYS = {
-  ebayFulfillmentPolicyId: 'ebay.fulfillmentPolicyId',
-  ebayPaymentPolicyId: 'ebay.paymentPolicyId',
-  ebayReturnPolicyId: 'ebay.returnPolicyId',
-  ebayMerchantLocationKey: 'ebay.merchantLocationKey',
-  defaultShipFromPostalCode: 'shipping.fromPostalCode',
-  businessName: 'business.name',
-} as const;
-
-export type SettingKey = (typeof SETTING_KEYS)[keyof typeof SETTING_KEYS];
+export { SETTING_KEYS };
+export type { SettingKey };
 
 export async function getSetting(key: SettingKey): Promise<string | null> {
   const row = await prisma.appSetting.findUnique({ where: { key } });

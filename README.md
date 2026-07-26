@@ -1,36 +1,219 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Seller Dashboard
 
-## Getting Started
+A self-hosted operations dashboard for reselling. Track inventory, sales, and
+profit; photograph an item and have Gemini draft the listing; research what it
+actually sells for; then cross-list it.
 
-First, run the development server:
+Runs locally against a SQLite file. Single user, no accounts, no cloud
+dependency beyond the APIs you choose to connect.
+
+---
+
+## What it does
+
+| | |
+|---|---|
+| **Inventory** | Items, photos, cost basis, storage location, quantity, aging. |
+| **AI listing generation** | Upload photos → Gemini returns title, description, item specifics, keywords, and a comp search query. Every field stays editable. |
+| **Price research** | Comparable eBay listings with median / 25th / 75th percentile and sell-through. |
+| **Cross-listing** | eBay via the real Sell API. Mercari, Facebook Marketplace, Poshmark, and Depop via copy-and-paste packets. |
+| **Sales & profit** | Per-sale fees, shipping, and COGS netted out. Margin and ROI per item. |
+| **Transactions** | A cash ledger. Sales post automatically; add supplies and subscriptions by hand. |
+
+---
+
+## Quick start
 
 ```bash
+npm install
+cp .env.example .env       # then fill in what you want (see below)
+npm run db:migrate         # create the SQLite database
+npm run db:seed            # optional: 12 demo items so the dashboard isn't empty
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+**The app runs with nothing configured.** AI generation and comp research
+report that they need keys instead of failing silently, and you can enter
+everything by hand. Add credentials when you want those features.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+To clear the demo data before entering your own: `npm run db:reset` then delete
+the seeded items, or edit `prisma/seed.ts` and re-run it.
 
-## Learn More
+---
 
-To learn more about Next.js, take a look at the following resources:
+## Configuration
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+All secrets live in `.env`, never in the database.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### Gemini — AI listing generation
 
-## Deploy on Vercel
+Get a key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```bash
+GEMINI_API_KEY="..."
+GEMINI_MODEL="gemini-2.5-flash"   # or gemini-2.5-pro for harder identifications
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### eBay — comps and cross-listing
+
+Create an app at [developer.ebay.com/my/keys](https://developer.ebay.com/my/keys).
+You get a separate key pair for sandbox and production; start with sandbox.
+
+```bash
+EBAY_ENV="SANDBOX"                # switch to PRODUCTION when you've tested
+EBAY_CLIENT_ID="..."
+EBAY_CLIENT_SECRET="..."
+EBAY_REDIRECT_URI="..."           # the RuName from your eBay app config
+```
+
+Then in the app: **Settings → Connect eBay account**, and fill in your business
+policy IDs. eBay rejects a listing without a shipping policy, payment policy,
+return policy, and inventory location — you create those once in your eBay
+account settings.
+
+### App secret
+
+```bash
+APP_SECRET="$(openssl rand -base64 32)"
+```
+
+Encrypts eBay OAuth tokens at rest (AES-256-GCM). Rotating it invalidates
+stored tokens; you'll be asked to reconnect.
+
+---
+
+## Things worth knowing before you rely on this
+
+These are real constraints, not missing features.
+
+### Sold prices need a limited-release eBay API
+
+eBay's public **Browse API** returns only *currently active* listings. Active
+asking prices skew high — the listings still sitting there are
+disproportionately the overpriced ones.
+
+Real sold prices come from the **Marketplace Insights API**, which is
+limited-release: you apply to eBay for the `buy.marketplace.insights` scope and
+most developer accounts don't have it. (The old Finding API `findCompletedItems`
+call that older guides mention was retired, so it isn't an alternative.)
+
+The app handles this honestly: if your keys have Insights access, you get sold
+comps. If not, it says so plainly and labels the numbers as **asking prices**
+rather than passing them off as sold data. You can also enter sold comps by
+hand on the item page, which is what most resellers end up doing.
+
+### Only eBay can be published to automatically
+
+Mercari, Facebook Marketplace, Poshmark, and Depop have **no public listing
+API** for individual sellers. Driving their web UIs with a headless browser
+violates their terms of service and reliably gets seller accounts banned, so
+this app doesn't do it.
+
+What it does instead: generates a finished, marketplace-shaped packet — title
+trimmed to their limit, description in their conventions, their condition
+vocabulary, hashtags where those matter, photos in order — with per-field copy
+buttons. The paste takes under a minute. Adapters are marked `api` or `export`
+throughout the UI so it's always clear which is happening.
+
+If you get partner API access to any of them, implement `MarketplaceAdapter`
+in `src/lib/marketplaces/` and register it — nothing else changes.
+
+### The AI writes drafts, not final copy
+
+The prompt forbids inventing model numbers, sizes, or materials it can't read,
+and forbids asserting authenticity or that an item is tested and working unless
+your notes say so. It's required to disclose visible flaws and to return an
+explicit `uncertainties` list of things to verify in hand.
+
+It's still a model looking at photographs. Read what it wrote before you list.
+
+### Fee estimates are estimates
+
+`FEE_DEFAULTS` in `src/lib/money.ts` holds standard published rates per
+marketplace. They pre-fill the sale form; they are not your actual payout.
+Category, store subscription, and promoted-listing spend all move the number.
+Overwrite the fee fields with the real figures from your payout report — the
+recorded sale uses whatever you confirm, and cost basis is snapshotted at sale
+time so later edits never rewrite history.
+
+---
+
+## Project layout
+
+```
+prisma/
+  schema.prisma        Data model
+  seed.ts              Demo data
+src/
+  app/
+    page.tsx           Dashboard
+    inventory/         List, detail, new-item flow, server actions
+    listings/          Cross-marketplace listing view
+    sales/             Sales with profit breakdown
+    transactions/      Cash ledger
+    settings/          Keys, eBay connection, listing defaults
+    api/               Uploads, AI generation, research, eBay OAuth
+  components/
+    ui/                Buttons, fields, tables, badges
+    charts/            Revenue line chart, marketplace bars
+  lib/
+    money.ts           Profit engine — integer cents, fees, margin, ROI
+    metrics.ts         Dashboard aggregations
+    ai/                Gemini client + response schema
+    research/          Comp providers and statistics
+    marketplaces/      Adapter interface, eBay adapter, export adapters
+    ebay/              Auth, Browse, Sell API
+```
+
+### Notes on a few decisions
+
+**Money is stored as float dollars but summed as integer cents.** Float
+addition across hundreds of rows drifts; every aggregate goes through
+`toCents`/`fromCents` in `src/lib/money.ts`.
+
+**Photos are re-encoded on upload.** This strips EXIF — phone photos carry GPS
+coordinates, and you don't want your home address embedded in a public listing
+photo — fixes orientation, and caps the long edge at 1600px.
+
+**Cost basis is copied onto each sale.** Editing what an item cost you later
+won't silently rewrite past profit.
+
+**Status columns are strings, not enums.** SQLite has no enum type; the unions
+in `src/lib/enums.ts` are the source of truth and are enforced with zod at the
+application boundary.
+
+**One palette for UI and charts.** The categorical series slots were run
+through a colorblind-safety validator against both the light and dark
+surfaces. Three slots fall below 3:1 contrast on the light surface, which is
+why every chart using them ships direct value labels or an adjacent table.
+
+---
+
+## Scripts
+
+```bash
+npm run dev          # dev server
+npm run build        # production build
+npm run typecheck    # tsc --noEmit
+npm run lint         # eslint
+npm run db:migrate   # apply migrations
+npm run db:seed      # load demo data
+npm run db:reset     # drop, re-migrate, re-seed
+npm run db:studio    # Prisma Studio
+```
+
+---
+
+## Moving off SQLite
+
+The data model has no SQLite-specific SQL. To move to Postgres: change the
+`datasource` provider in `prisma/schema.prisma`, swap
+`@prisma/adapter-better-sqlite3` for the Postgres adapter in `src/lib/db.ts`,
+point `DATABASE_URL` at your database, and re-run migrations. Photo storage
+would need to move to object storage — `src/lib/uploads.ts` is the only place
+that touches the filesystem.
+
+**There is no authentication.** Before putting this anywhere reachable from the
+internet, add some.

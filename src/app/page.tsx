@@ -1,103 +1,257 @@
-import Image from "next/image";
+import Link from 'next/link';
+import { AlertTriangle, ArrowRight, PackageOpen, Timer } from 'lucide-react';
+import {
+  getAgingInventory,
+  getInventorySnapshot,
+  getKpis,
+  getMarketplaceBreakdown,
+  getTimeSeries,
+  getTopSales,
+} from '@/lib/metrics';
+import { formatMoney, formatPercent } from '@/lib/money';
+import { formatDateShort } from '@/lib/utils';
+import { Card, CardHeader, EmptyState, PageHeader, Table, Td, Th } from '@/components/ui';
+import { StatTile } from '@/components/stat-tile';
+import { RevenueChart } from '@/components/charts/revenue-chart';
+import { MarketplaceChart } from '@/components/charts/marketplace-chart';
+import { MarketplaceTag } from '@/components/status-badges';
 
-export default function Home() {
+// Numbers change whenever a sale is logged, so never serve a cached page.
+export const dynamic = 'force-dynamic';
+
+export default async function DashboardPage() {
+  const [kpis, inventory, series, marketplaces, topSales, aging] = await Promise.all([
+    getKpis(30),
+    getInventorySnapshot(),
+    getTimeSeries(90),
+    getMarketplaceBreakdown(90),
+    getTopSales(6, 90),
+    getAgingInventory(6),
+  ]);
+
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+    <div className="animate-in">
+      <PageHeader
+        title="Dashboard"
+        subtitle="Last 30 days, compared with the 30 days before that."
+      />
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatTile
+          label="Revenue"
+          value={formatMoney(kpis.revenue)}
+          delta={kpis.revenueDelta}
+          deltaLabel="vs prior 30d"
+        />
+        <StatTile
+          label="Net profit"
+          value={formatMoney(kpis.profit)}
+          delta={kpis.profitDelta}
+          deltaLabel="vs prior 30d"
+          hint={kpis.margin !== null ? `${formatPercent(kpis.margin)} margin` : undefined}
+        />
+        <StatTile
+          label="Items sold"
+          value={String(kpis.unitsSold)}
+          hint={
+            kpis.avgSalePrice !== null
+              ? `${formatMoney(kpis.avgSalePrice)} average sale`
+              : 'No sales in this window'
+          }
+        />
+        <StatTile
+          label="Capital in unsold stock"
+          value={formatMoney(inventory.capitalAtCost)}
+          hint={`${inventory.unsoldUnits} units · ${formatMoney(
+            inventory.potentialRevenue,
+          )} at list`}
+          upIsGood={false}
+        />
+      </div>
+
+      {/* Things that need attention, shown only when there is something to say. */}
+      {inventory.unlisted > 0 || inventory.agingOver90d > 0 ? (
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {inventory.unlisted > 0 ? (
+            <Link
+              href="/inventory?filter=unlisted"
+              className="group flex items-center gap-3 rounded-xl border border-line bg-surface p-4 shadow-card transition-colors hover:bg-hover"
+            >
+              <PackageOpen className="size-4 shrink-0 text-ink-muted" aria-hidden />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm text-ink">
+                  <span className="font-semibold">{inventory.unlisted}</span>{' '}
+                  {inventory.unlisted === 1 ? 'item is' : 'items are'} not listed anywhere
+                </p>
+                <p className="text-xs text-ink-muted">Nothing sells from a shelf.</p>
+              </div>
+              <ArrowRight className="size-4 shrink-0 text-ink-muted transition-transform group-hover:translate-x-0.5" />
+            </Link>
+          ) : null}
+
+          {inventory.agingOver90d > 0 ? (
+            <Link
+              href="/inventory?sort=oldest"
+              className="group flex items-center gap-3 rounded-xl border border-line bg-surface p-4 shadow-card transition-colors hover:bg-hover"
+            >
+              <Timer className="size-4 shrink-0 text-ink-muted" aria-hidden />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm text-ink">
+                  <span className="font-semibold">{inventory.agingOver90d}</span>{' '}
+                  {inventory.agingOver90d === 1 ? 'item has' : 'items have'} been held 90+ days
+                </p>
+                <p className="text-xs text-ink-muted">Consider a price drop or a bundle.</p>
+              </div>
+              <ArrowRight className="size-4 shrink-0 text-ink-muted transition-transform group-hover:translate-x-0.5" />
+            </Link>
+          ) : null}
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
+      ) : null}
+
+      <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardHeader
+            title="Revenue and profit"
+            subtitle="Weekly totals over the last 90 days"
           />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
+          <RevenueChart data={series} />
+        </Card>
+
+        <Card>
+          <CardHeader title="Profit by marketplace" subtitle="Last 90 days" />
+          <MarketplaceChart data={marketplaces} />
+        </Card>
+      </div>
+
+      <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <Card>
+          <CardHeader
+            title="Best sales"
+            subtitle="Ranked by profit, last 90 days"
+            action={
+              <Link
+                href="/sales"
+                className="text-xs text-ink-muted underline-offset-2 hover:text-ink hover:underline"
+              >
+                All sales
+              </Link>
+            }
           />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
+          {topSales.length === 0 ? (
+            <EmptyState
+              title="No sales yet"
+              description="Log your first sale from an item page and it will appear here."
+            />
+          ) : (
+            <Table className="min-w-[520px]">
+              <thead>
+                <tr>
+                  <Th>Item</Th>
+                  <Th>Sold</Th>
+                  <Th className="text-right">Gross</Th>
+                  <Th className="text-right">Profit</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {topSales.map((sale, i) => (
+                  <tr key={`${sale.id}-${i}`} className="transition-colors hover:bg-hover">
+                    <Td className="max-w-[260px]">
+                      <Link
+                        href={`/inventory/${sale.id}`}
+                        className="block truncate text-sm hover:text-accent"
+                        title={sale.title}
+                      >
+                        {sale.title}
+                      </Link>
+                      <div className="mt-0.5">
+                        <MarketplaceTag marketplace={sale.marketplace} />
+                      </div>
+                    </Td>
+                    <Td className="whitespace-nowrap text-sm text-ink-secondary">
+                      {formatDateShort(sale.soldAt)}
+                    </Td>
+                    <Td className="text-right text-sm tnum">{formatMoney(sale.gross)}</Td>
+                    <Td className="text-right text-sm font-medium tnum">
+                      <span className={sale.profit >= 0 ? 'text-good-text' : 'text-critical-text'}>
+                        {formatMoney(sale.profit)}
+                      </span>
+                      {sale.margin !== null ? (
+                        <span className="block text-[11px] font-normal text-ink-muted">
+                          {formatPercent(sale.margin, 0)}
+                        </span>
+                      ) : null}
+                    </Td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          )}
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="Oldest unsold stock"
+            subtitle="Money that has been sitting the longest"
+            action={
+              <Link
+                href="/inventory"
+                className="text-xs text-ink-muted underline-offset-2 hover:text-ink hover:underline"
+              >
+                All inventory
+              </Link>
+            }
           />
-          Go to nextjs.org →
-        </a>
-      </footer>
+          {aging.length === 0 ? (
+            <EmptyState
+              title="Nothing aging"
+              description="Every item either sold or was bought recently."
+            />
+          ) : (
+            <Table className="min-w-[520px]">
+              <thead>
+                <tr>
+                  <Th>Item</Th>
+                  <Th className="text-right">Held</Th>
+                  <Th className="text-right">Cost</Th>
+                  <Th className="text-right">Live on</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {aging.map((item) => (
+                  <tr key={item.id} className="transition-colors hover:bg-hover">
+                    <Td className="max-w-[240px]">
+                      <Link
+                        href={`/inventory/${item.id}`}
+                        className="block truncate text-sm hover:text-accent"
+                        title={item.title}
+                      >
+                        {item.title}
+                      </Link>
+                      <span className="text-[11px] text-ink-muted">{item.sku}</span>
+                    </Td>
+                    <Td className="text-right text-sm tnum">
+                      <span className={item.daysHeld > 90 ? 'text-critical-text' : undefined}>
+                        {item.daysHeld}d
+                      </span>
+                    </Td>
+                    <Td className="text-right text-sm tnum">{formatMoney(item.costBasis)}</Td>
+                    <Td className="text-right text-sm tnum">
+                      {item.liveOn === 0 ? (
+                        <span className="inline-flex items-center gap-1 text-critical-text">
+                          <AlertTriangle className="size-3" aria-hidden />
+                          none
+                        </span>
+                      ) : (
+                        `${item.liveOn}`
+                      )}
+                    </Td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          )}
+        </Card>
+      </div>
     </div>
   );
 }
