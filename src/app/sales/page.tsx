@@ -1,8 +1,9 @@
 import Link from 'next/link';
+import { Download } from 'lucide-react';
 import { prisma } from '@/lib/db';
 import { computeSaleMoney, formatMoney, formatPercent, sumMoney } from '@/lib/money';
 import { formatDate } from '@/lib/utils';
-import { Card, EmptyState, PageHeader, Table, Td, Th } from '@/components/ui';
+import { Button, Card, EmptyState, PageHeader, Table, Td, Th } from '@/components/ui';
 import { StatTile } from '@/components/stat-tile';
 import { MarketplaceTag } from '@/components/status-badges';
 import { MARKETPLACE_LABELS, type Marketplace } from '@/lib/enums';
@@ -54,6 +55,14 @@ export default async function SalesPage({
       <PageHeader
         title="Sales"
         subtitle="Every sale, with the fees and shipping netted out."
+        action={
+          <Link href="/sales/import">
+            <Button variant="primary">
+              <Download className="size-4" />
+              Import past sales
+            </Button>
+          </Link>
+        }
       />
 
       {/* Filters in one row above the content. */}

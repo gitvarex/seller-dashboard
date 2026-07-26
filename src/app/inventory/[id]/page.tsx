@@ -105,6 +105,19 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
         }
       />
 
+      {item.createdFromImport && item.costBasis === 0 ? (
+        <div className="mb-3">
+          <Callout
+            tone="warning"
+            icon={<TriangleAlert className="size-4" />}
+            title="This item came from an imported sale and has no cost basis"
+          >
+            Its profit below reads as pure revenue because nothing records what you paid
+            for it. Set the cost to make the number real.
+          </Callout>
+        </div>
+      ) : null}
+
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
         {/* ---------------------------- Left column --------------------------- */}
         <div className="space-y-3 lg:col-span-2">

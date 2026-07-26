@@ -18,6 +18,7 @@ dependency beyond the APIs you choose to connect.
 | **Price research** | Comparable eBay listings with median / 25th / 75th percentile and sell-through. |
 | **Cross-listing** | eBay via the real Sell API. Mercari, Facebook Marketplace, Poshmark, and Depop via copy-and-paste packets. |
 | **Sales & profit** | Per-sale fees, shipping, and COGS netted out. Margin and ROI per item. |
+| **Importing history** | Pull past sales from the eBay API, or from any marketplace's CSV export. Idempotent, so re-syncing is safe. |
 | **Transactions** | A cash ledger. Sales post automatically; add supplies and subscriptions by hand. |
 
 ---
@@ -120,6 +121,33 @@ throughout the UI so it's always clear which is happening.
 If you get partner API access to any of them, implement `MarketplaceAdapter`
 in `src/lib/marketplaces/` and register it — nothing else changes.
 
+### Imported history has gaps you should know about
+
+**Sales → Import past sales** brings in completed orders two ways: the eBay
+Fulfillment API (automatic, and carries the *real* fees eBay charged), and a
+CSV export from any marketplace (the only option for Mercari, Poshmark, Depop,
+and Facebook, and for eBay history older than their API window).
+
+Both are idempotent — every row is keyed on the marketplace's own order ID, so
+re-running a sync over an overlapping period updates figures instead of
+duplicating sales. That's worth doing: marketplaces revise fees for days after
+a sale.
+
+Three things imports genuinely cannot know, all of which are flagged in the UI
+rather than papered over:
+
+- **Cost basis of items you never tracked.** An imported sale with no matching
+  inventory gets a placeholder item with a cost of $0, so its profit reads as
+  pure revenue. `Inventory → Needs cost` lists them.
+- **Postage.** Order feeds carry what the buyer paid for shipping, not what
+  you paid the carrier. It records $0 until you fill it in.
+- **Fees, when the source omits them.** Then standard rates are estimated and
+  the run says so. Map a fee column if your export has one.
+
+Sales are matched to inventory by SKU first, then by exact title. Title
+matching is deliberately strict — a fuzzy match that attaches a sale to the
+wrong item corrupts that item's history silently.
+
 ### The AI writes drafts, not final copy
 
 The prompt forbids inventing model numbers, sizes, or materials it can't read,
@@ -152,6 +180,7 @@ src/
     inventory/         List, detail, new-item flow, server actions
     listings/          Cross-marketplace listing view
     sales/             Sales with profit breakdown
+    sales/import/      eBay API sync and CSV import
     transactions/      Cash ledger
     settings/          Keys, eBay connection, listing defaults
     api/               Uploads, AI generation, research, eBay OAuth
@@ -164,6 +193,7 @@ src/
     ai/                Gemini client + response schema
     research/          Comp providers and statistics
     marketplaces/      Adapter interface, eBay adapter, export adapters
+    sync/              Order import: eBay Fulfillment API, CSV, shared pipeline
     ebay/              Auth, Browse, Sell API
 ```
 
@@ -179,6 +209,11 @@ photo — fixes orientation, and caps the long edge at 1600px.
 
 **Cost basis is copied onto each sale.** Editing what an item cost you later
 won't silently rewrite past profit.
+
+**Imports recompute rather than increment.** Units sold is derived by summing
+an item's sales rows, so importing the same file twice can't double-count it.
+The same goes for the ledger: an import replaces a sale's auto-generated
+entries instead of appending to them.
 
 **Status columns are strings, not enums.** SQLite has no enum type; the unions
 in `src/lib/enums.ts` are the source of truth and are enforced with zod at the

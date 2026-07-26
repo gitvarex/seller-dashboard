@@ -65,6 +65,12 @@ model Item {
 
   notes String?
 
+  /// True when this item exists only because a sale was imported for it —
+  /// there's no purchase record, so its cost basis is unknown until you say.
+  /// Kept distinct from tracked inventory so profit reporting can be honest
+  /// about which figures are missing a cost.
+  createdFromImport Boolean @default(false)
+
   photos       Photo[]
   listings     Listing[]
   sales        Sale[]
@@ -136,6 +142,16 @@ model Sale {
   marketplace String
   orderNumber String?
 
+  /// Marketplace's own order/transaction ID. The dedupe key for imports:
+  /// re-running a sync over the same window updates rather than duplicates.
+  externalOrderId String?
+  /// EBAY_API | CSV | MANUAL — where this row came from.
+  importedFrom    String    @default("MANUAL")
+  importedAt      DateTime?
+  /// The original order payload or CSV row, kept so a bad mapping can be
+  /// diagnosed after the fact without re-downloading anything.
+  rawPayload      Json?
+
   quantity Int @default(1)
 
   // Money in
@@ -162,6 +178,9 @@ model Sale {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  /// Idempotency for imports. SQLite treats NULLs as distinct, so manually
+  /// entered sales (externalOrderId = null) never collide with each other.
+  @@unique([marketplace, externalOrderId])
   @@index([soldAt])
   @@index([marketplace])
 }
@@ -233,6 +252,36 @@ model MarketplaceConnection {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+/// One execution of a sales import, so the UI can show what happened and when.
+model SyncRun {
+  id          String @id @default(cuid())
+  marketplace String
+  /// EBAY_API | CSV
+  source      String
+  status      String @default("RUNNING")
+
+  /// Window requested, for API syncs.
+  rangeStart DateTime?
+  rangeEnd   DateTime?
+
+  ordersSeen  Int @default(0)
+  imported    Int @default(0)
+  updated     Int @default(0)
+  skipped     Int @default(0)
+  failed      Int @default(0)
+
+  /// Per-row problems that didn't stop the run.
+  warnings Json?
+  error    String?
+
+  filename String?
+
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+
+  @@index([marketplace, startedAt])
 }
 
 /// Free-form key/value app settings (fee rates, currency, defaults).

@@ -27,6 +27,7 @@ const FILTERS = [
   { key: 'unlisted', label: 'Not listed' },
   { key: 'draft', label: 'Drafts' },
   { key: 'sold', label: 'Sold' },
+  { key: 'imported', label: 'Needs cost' },
 ];
 
 const SORTS = [
@@ -64,7 +65,11 @@ export default async function InventoryPage({
           ? { listings: { some: { status: 'ACTIVE' } } }
           : filter === 'unlisted'
             ? { listings: { none: {} }, status: { notIn: ['SOLD', 'ARCHIVED'] } }
-            : {}),
+            : // Placeholders conjured by an import, still missing a cost basis —
+              // every one of them overstates profit until it's filled in.
+              filter === 'imported'
+              ? { createdFromImport: true, costBasis: 0 }
+              : {}),
   };
 
   const items = await prisma.item.findMany({
@@ -246,7 +251,14 @@ export default async function InventoryPage({
                       </span>
                     </Td>
                     <Td>
-                      <ItemStatusBadge status={item.status} />
+                      <div className="flex flex-col items-start gap-1">
+                        <ItemStatusBadge status={item.status} />
+                        {item.createdFromImport && item.costBasis === 0 ? (
+                          <Badge tone="warning" title="Profit is overstated until you set a cost">
+                            no cost
+                          </Badge>
+                        ) : null}
+                      </div>
                     </Td>
                     <Td>
                       {live.length === 0 && errored.length === 0 ? (
