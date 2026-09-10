@@ -18,6 +18,7 @@ import {
 import { ItemStatusBadge } from '@/components/status-badges';
 import { MARKETPLACE_LABELS, type Marketplace } from '@/lib/enums';
 import { MARKETPLACE_SERIES_COLOR } from '@/lib/marketplace-colors';
+import { MISSING_COST_WHERE } from '@/lib/cogs';
 
 export const dynamic = 'force-dynamic';
 
@@ -65,10 +66,10 @@ export default async function InventoryPage({
           ? { listings: { some: { status: 'ACTIVE' } } }
           : filter === 'unlisted'
             ? { listings: { none: {} }, status: { notIn: ['SOLD', 'ARCHIVED'] } }
-            : // Placeholders conjured by an import, still missing a cost basis —
-              // every one of them overstates profit until it's filled in.
+            : // Placeholders conjured by an import that nobody has costed yet —
+              // every one of them overstates profit until it's answered.
               filter === 'imported'
-              ? { createdFromImport: true, costBasis: 0 }
+              ? MISSING_COST_WHERE
               : {}),
   };
 
@@ -253,7 +254,7 @@ export default async function InventoryPage({
                     <Td>
                       <div className="flex flex-col items-start gap-1">
                         <ItemStatusBadge status={item.status} />
-                        {item.createdFromImport && item.costBasis === 0 ? (
+                        {item.createdFromImport && item.costConfirmedAt === null ? (
                           <Badge tone="warning" title="Profit is overstated until you set a cost">
                             no cost
                           </Badge>

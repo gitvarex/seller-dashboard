@@ -1,6 +1,7 @@
 import Link from 'next/link';
-import { Download } from 'lucide-react';
+import { ArrowRight, Download, Wallet } from 'lucide-react';
 import { prisma } from '@/lib/db';
+import { getMissingCostSummary } from '@/lib/cogs';
 import { computeSaleMoney, formatMoney, formatPercent, sumMoney } from '@/lib/money';
 import { formatDate } from '@/lib/utils';
 import { Button, Card, EmptyState, PageHeader, Table, Td, Th } from '@/components/ui';
@@ -25,6 +26,8 @@ export default async function SalesPage({
   const params = await searchParams;
   const days = Number(params.range ?? 90);
   const marketplaceFilter = params.marketplace;
+
+  const missingCost = await getMissingCostSummary();
 
   const sales = await prisma.sale.findMany({
     where: {
@@ -64,6 +67,29 @@ export default async function SalesPage({
           </Link>
         }
       />
+
+      {missingCost.items > 0 ? (
+        <Link
+          href="/sales/costs"
+          className="group mb-4 flex items-center gap-3 rounded-xl border border-warning/35 bg-warning/10 p-4 transition-colors hover:bg-warning/15"
+        >
+          <Wallet className="size-4 shrink-0 text-ink-secondary" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm text-ink">
+              <span className="font-semibold">{missingCost.sales}</span>{' '}
+              {missingCost.sales === 1 ? 'sale has' : 'sales have'} no cost recorded —
+              their profit below is the full{' '}
+              <span className="tnum font-semibold">
+                {formatMoney(missingCost.overstatedProfit)}
+              </span>
+            </p>
+            <p className="text-xs text-ink-secondary">
+              Fill in what those items cost you to make these numbers real.
+            </p>
+          </div>
+          <ArrowRight className="size-4 shrink-0 text-ink-secondary transition-transform group-hover:translate-x-0.5" />
+        </Link>
+      ) : null}
 
       {/* Filters in one row above the content. */}
       <div className="mb-4 flex flex-wrap items-center gap-2">

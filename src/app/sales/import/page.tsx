@@ -46,11 +46,12 @@ export default async function ImportPage() {
           >
             <p>
               Profit on those reads as pure revenue because nothing records what the item
-              cost you. Set a cost on each placeholder item to make the numbers real.{' '}
-              <Link href="/inventory?filter=imported" className="text-accent hover:underline">
-                Show them
-              </Link>
-              .
+              cost you.{' '}
+              <Link href="/sales/costs" className="font-medium text-accent hover:underline">
+                Enter them one by one
+              </Link>{' '}
+              — it takes a few seconds each, and it is the difference between a number
+              that looks good and a number you can trust.
             </p>
           </Callout>
         </div>

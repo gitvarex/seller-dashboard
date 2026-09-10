@@ -19,6 +19,7 @@ dependency beyond the APIs you choose to connect.
 | **Cross-listing** | eBay via the real Sell API. Mercari, Facebook Marketplace, Poshmark, and Depop via copy-and-paste packets. |
 | **Sales & profit** | Per-sale fees, shipping, and COGS netted out. Margin and ROI per item. |
 | **Importing history** | Pull past sales from the eBay API, or from any marketplace's CSV export. Idempotent, so re-syncing is safe. |
+| **Filling in costs** | Imports know what a sale made, never what the goods cost. A guided queue asks for each missing cost, one item at a time, and pushes it through the sales and the ledger. |
 | **Transactions** | A cash ledger. Sales post automatically; add supplies and subscriptions by hand. |
 
 ---
@@ -137,8 +138,9 @@ Three things imports genuinely cannot know, all of which are flagged in the UI
 rather than papered over:
 
 - **Cost basis of items you never tracked.** An imported sale with no matching
-  inventory gets a placeholder item with a cost of $0, so its profit reads as
-  pure revenue. `Inventory → Needs cost` lists them.
+  inventory gets a placeholder item with no cost, so its profit reads as pure
+  revenue until you say what it cost. **Sales → Fill in missing costs** walks
+  them one at a time (see below).
 - **Postage.** Order feeds carry what the buyer paid for shipping, not what
   you paid the carrier. It records $0 until you fill it in.
 - **Fees, when the source omits them.** Then standard rates are estimated and
@@ -147,6 +149,39 @@ rather than papered over:
 Sales are matched to inventory by SKU first, then by exact title. Title
 matching is deliberately strict — a fuzzy match that attaches a sale to the
 wrong item corrupts that item's history silently.
+
+### Filling in missing costs
+
+Because the cost gap is the one that makes every profit figure wrong, it gets
+its own screen rather than a filter you have to remember to visit:
+**Sales → Fill in missing costs** (`/sales/costs`). The dashboard and sales
+pages both carry a banner to it whenever anything is outstanding, saying how
+much profit is overstated.
+
+It presents one item at a time — what it sold for, what landed after fees and
+postage — with a single field. Type a number, press Enter, next item. The
+projected profit updates as you type, so a cost that turns the sale into a loss
+is obvious before you commit it. `Undo last` steps back and overwrites what it
+just wrote.
+
+Two answers other than a number:
+
+- **It was free** records a genuine zero — a gift, a bundle freebie, found
+  stock — and settles the item.
+- **I don't know** parks it. The profit stays overstated, but it's now a
+  recorded decision, noted on the item, and it stops interrupting the ones you
+  can still answer.
+
+That distinction is why `Item.costConfirmedAt` exists alongside `costBasis`: a
+bare cost of zero can't tell "free" apart from "nobody has said yet", and
+without it a free item would sit in the queue forever and the books could never
+read as complete.
+
+Answering an item does three things: sets the item's cost, fills the cost on
+every sale of it that was still blank (scaled by units — a cost is per unit),
+and posts the purchase to the ledger, dated to the earliest sale when no
+purchase date is known. Snapshots that already carry a real number are left
+alone, so backfilling can't restate settled history.
 
 ### The AI writes drafts, not final copy
 
@@ -181,6 +216,7 @@ src/
     listings/          Cross-marketplace listing view
     sales/             Sales with profit breakdown
     sales/import/      eBay API sync and CSV import
+    sales/costs/       Guided backfill for costs the imports couldn't know
     transactions/      Cash ledger
     settings/          Keys, eBay connection, listing defaults
     api/               Uploads, AI generation, research, eBay OAuth
@@ -190,6 +226,7 @@ src/
   lib/
     money.ts           Profit engine — integer cents, fees, margin, ROI
     metrics.ts         Dashboard aggregations
+    cogs.ts            Cost backfill: the queue, and pushing a cost through
     ai/                Gemini client + response schema
     research/          Comp providers and statistics
     marketplaces/      Adapter interface, eBay adapter, export adapters

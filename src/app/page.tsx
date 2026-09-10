@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import { AlertTriangle, ArrowRight, PackageOpen, Timer } from 'lucide-react';
+import { AlertTriangle, ArrowRight, PackageOpen, Timer, Wallet } from 'lucide-react';
+import { getMissingCostSummary } from '@/lib/cogs';
 import {
   getAgingInventory,
   getInventorySnapshot,
@@ -20,14 +21,16 @@ import { MarketplaceTag } from '@/components/status-badges';
 export const dynamic = 'force-dynamic';
 
 export default async function DashboardPage() {
-  const [kpis, inventory, series, marketplaces, topSales, aging] = await Promise.all([
-    getKpis(30),
-    getInventorySnapshot(),
-    getTimeSeries(90),
-    getMarketplaceBreakdown(90),
-    getTopSales(6, 90),
-    getAgingInventory(6),
-  ]);
+  const [kpis, inventory, series, marketplaces, topSales, aging, missingCost] =
+    await Promise.all([
+      getKpis(30),
+      getInventorySnapshot(),
+      getTimeSeries(90),
+      getMarketplaceBreakdown(90),
+      getTopSales(6, 90),
+      getAgingInventory(6),
+      getMissingCostSummary(),
+    ]);
 
   return (
     <div className="animate-in">
@@ -35,6 +38,31 @@ export default async function DashboardPage() {
         title="Dashboard"
         subtitle="Last 30 days, compared with the 30 days before that."
       />
+
+      {/* Sits above the figures because it qualifies every one of them: while
+          sales are missing a cost, the profit tiles below are overstated. */}
+      {missingCost.items > 0 ? (
+        <Link
+          href="/sales/costs"
+          className="group mb-3 flex items-center gap-3 rounded-xl border border-warning/35 bg-warning/10 p-4 transition-colors hover:bg-warning/15"
+        >
+          <Wallet className="size-4 shrink-0 text-ink-secondary" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm text-ink">
+              <span className="font-semibold">{missingCost.items}</span>{' '}
+              {missingCost.items === 1 ? 'imported sale is' : 'imported sales are'} missing
+              a cost, so profit here is overstated by up to{' '}
+              <span className="tnum font-semibold">
+                {formatMoney(missingCost.overstatedProfit)}
+              </span>
+            </p>
+            <p className="text-xs text-ink-secondary">
+              Enter what those items cost you — a few seconds each.
+            </p>
+          </div>
+          <ArrowRight className="size-4 shrink-0 text-ink-secondary transition-transform group-hover:translate-x-0.5" />
+        </Link>
+      ) : null}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatTile

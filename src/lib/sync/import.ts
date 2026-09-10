@@ -1,4 +1,5 @@
 import { prisma } from '../db';
+import { MISSING_COST_WHERE } from '../cogs';
 import { estimateFees, round2, toCents } from '../money';
 import type { Marketplace } from '../enums';
 import type {
@@ -480,9 +481,13 @@ export async function importOrders(
   return result;
 }
 
-/** Imported sales whose item has no cost basis — profit is overstated for these. */
+/**
+ * Imported sales still waiting on an answer about what the goods cost.
+ *
+ * Keyed on the item never having been costed rather than on `costBasis == 0`,
+ * so an item confirmed as free drops out instead of being asked about forever.
+ * See src/lib/cogs.ts.
+ */
 export async function countSalesMissingCost(): Promise<number> {
-  return prisma.sale.count({
-    where: { costBasis: 0, item: { createdFromImport: true } },
-  });
+  return prisma.sale.count({ where: { item: MISSING_COST_WHERE } });
 }

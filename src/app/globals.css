@@ -195,6 +195,19 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+/* Spinner arrows crowd a money field and invite click-to-increment on a value
+   that is always typed. The field keeps type=number for the numeric keypad on
+   mobile and for validation. */
+input[type='number'].no-spin {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+input[type='number'].no-spin::-webkit-outer-spin-button,
+input[type='number'].no-spin::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
 /* Columns of figures must align; standalone numbers keep proportional figures. */
 .tnum {
   font-variant-numeric: tabular-nums;

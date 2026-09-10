@@ -71,6 +71,15 @@ model Item {
   /// about which figures are missing a cost.
   createdFromImport Boolean @default(false)
 
+  /// When the seller confirmed what this item cost them.
+  ///
+  /// Separate from `costBasis` because zero is a real answer — gifts, bundle
+  /// freebies, and found stock genuinely cost nothing — and a bare `costBasis
+  /// == 0` cannot tell "free" apart from "nobody has said yet". Without this
+  /// the backfill queue would re-ask for every free item forever and the books
+  /// could never read as complete.
+  costConfirmedAt DateTime?
+
   photos       Photo[]
   listings     Listing[]
   sales        Sale[]

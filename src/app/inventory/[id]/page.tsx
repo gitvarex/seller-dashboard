@@ -105,7 +105,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
         }
       />
 
-      {item.createdFromImport && item.costBasis === 0 ? (
+      {item.createdFromImport && item.costConfirmedAt === null ? (
         <div className="mb-3">
           <Callout
             tone="warning"
@@ -113,7 +113,11 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
             title="This item came from an imported sale and has no cost basis"
           >
             Its profit below reads as pure revenue because nothing records what you paid
-            for it. Set the cost to make the number real.
+            for it.{' '}
+            <Link href="/sales/costs" className="text-accent hover:underline">
+              Fill in the missing costs
+            </Link>{' '}
+            to make the number real.
           </Callout>
         </div>
       ) : null}
