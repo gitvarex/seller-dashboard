@@ -27,8 +27,8 @@ dependency beyond the APIs you choose to connect.
 ## Quick start
 
 ```bash
-npm install
 cp .env.example .env       # then fill in what you want (see below)
+npm install
 npm run db:migrate         # create the SQLite database
 npm run db:seed            # optional: 12 demo items so the dashboard isn't empty
 npm run dev
