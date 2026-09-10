@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { AiNotConfiguredError, generateListingDraft, isAiConfigured } from '@/lib/ai/gemini';
-import { readStoredPhoto } from '@/lib/uploads';
+import { readPhotoForAi } from '@/lib/uploads';
 
 export const runtime = 'nodejs';
 // Vision calls over several photos routinely take 20-40s.
@@ -42,7 +42,7 @@ export async function POST(request: Request) {
   try {
     photos = await Promise.all(
       parsed.data.photoUrls.map(async (url) => ({
-        data: await readStoredPhoto(url),
+        data: await readPhotoForAi(url),
         mimeType: 'image/jpeg',
       })),
     );

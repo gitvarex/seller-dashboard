@@ -17,6 +17,21 @@ const UPLOAD_DIR = path.join(process.cwd(), 'public', 'uploads');
 const MAX_EDGE = 1600;
 const MAX_BYTES = 15 * 1024 * 1024;
 
+/**
+ * Photos are stored large because marketplaces want them that way — eBay's
+ * zoom wants ~1600px on the long edge. Vision models do not: Gemini tiles an
+ * image into 768px squares and charges tokens per tile, so a 1600px photo
+ * costs ~6 tiles where a 1024px one costs 2, and every byte is uploaded
+ * base64-encoded (a third larger again) on each call.
+ *
+ * So the listing copy and the model copy are deliberately different sizes.
+ * 1024 is the compromise: small enough to cut the payload ~86% and the image
+ * tokens ~3x, large enough that a size tag or model number is still legible,
+ * which is the whole point of the identification.
+ */
+const AI_MAX_EDGE = Number(process.env.AI_PHOTO_MAX_EDGE) || 1024;
+const AI_QUALITY = Number(process.env.AI_PHOTO_QUALITY) || 80;
+
 const ALLOWED_TYPES = new Set([
   'image/jpeg',
   'image/png',
@@ -97,15 +112,47 @@ export async function storePhoto(file: File): Promise<StoredPhoto> {
   };
 }
 
-/** Read a stored photo back off disk, for handing to the AI model. */
-export async function readStoredPhoto(url: string): Promise<Buffer> {
+/** Resolve a stored photo's URL to a path inside the uploads directory. */
+function resolveStoredPath(url: string): string {
   const filename = path.basename(url);
   // Never let a caller-supplied URL escape the uploads directory.
   const full = path.join(UPLOAD_DIR, filename);
   if (!full.startsWith(UPLOAD_DIR)) {
     throw new UploadError('Invalid photo path.');
   }
-  return fs.readFile(full);
+  return full;
+}
+
+/** Read a stored photo back off disk at full stored size. */
+export async function readStoredPhoto(url: string): Promise<Buffer> {
+  return fs.readFile(resolveStoredPath(url));
+}
+
+/**
+ * Read a stored photo downscaled for a vision model.
+ *
+ * Done on demand rather than cached to disk: the resize costs tens of
+ * milliseconds against a model call measured in tens of seconds, and a cache
+ * here would be a second copy of every photo to keep in step and clean up.
+ *
+ * Falls back to the stored bytes if the re-encode fails, since a slightly
+ * expensive generation beats a failed one.
+ */
+export async function readPhotoForAi(url: string): Promise<Buffer> {
+  const stored = await fs.readFile(resolveStoredPath(url));
+  try {
+    return await sharp(stored)
+      .resize({
+        width: AI_MAX_EDGE,
+        height: AI_MAX_EDGE,
+        fit: 'inside',
+        withoutEnlargement: true,
+      })
+      .jpeg({ quality: AI_QUALITY, mozjpeg: true })
+      .toBuffer();
+  } catch {
+    return stored;
+  }
 }
 
 export async function deleteStoredPhoto(url: string): Promise<void> {

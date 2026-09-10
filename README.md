@@ -36,6 +36,14 @@ npm run dev
 
 Open http://localhost:3000.
 
+`npm run dev` is the development server: it recompiles as you edit, which makes
+pages take one to three seconds. For actual day-to-day use run the production
+build instead — same app, roughly 25x faster:
+
+```bash
+npm run serve              # builds, then serves on http://localhost:3000
+```
+
 **The app runs with nothing configured.** AI generation and comp research
 report that they need keys instead of failing silently, and you can enter
 everything by hand. Add credentials when you want those features.
@@ -200,6 +208,78 @@ Category, store subscription, and promoted-listing spend all move the number.
 Overwrite the fee fields with the real figures from your payout report — the
 recorded sale uses whatever you confirm, and cost basis is snapshotted at sale
 time so later edits never rewrite history.
+
+---
+
+## Running it as your actual business system
+
+### Use the production build
+
+`npm run dev` exists to develop against. It recompiles routes on demand, so
+every page costs a second or three. `npm run serve` builds once and serves the
+result: measured on the same machine and the same data, pages went from
+1.0-2.7s to 0.03-0.08s. If the app feels slow, this is almost always why.
+
+Rebuild (`npm run serve` again) after pulling changes or editing `.env`.
+
+### Clear the demo data before your first real item
+
+```bash
+npm run db:clear           # asks you to type DELETE
+npm run db:clear -- --all  # also drops settings and marketplace connections
+```
+
+Removes every item, sale, listing, ledger entry, and uploaded photo. Settings
+and your eBay connection survive unless you pass `--all`, so you don't have to
+redo the OAuth flow for nothing.
+
+### Back up, because it is one file
+
+Everything lives in `prisma/dev.db`. That is convenient right up until the
+moment it isn't.
+
+```bash
+npm run db:backup          # snapshot to backups/, keeps the last 30
+```
+
+It uses SQLite's `VACUUM INTO`, so the snapshot is consistent even with the app
+running — unlike copying the file, which can catch a half-finished write.
+Restoring is a file copy:
+
+```bash
+cp backups/seller-2026-09-10T12-00-00.db prisma/dev.db
+```
+
+Photos are files, not database rows, so include `public/uploads` in whatever
+offsite backup you use (Time Machine, iCloud, rsync). The `backups/` directory
+is gitignored.
+
+To run it nightly, add a cron entry:
+
+```
+0 2 * * * cd /path/to/seller-dashboard && /usr/local/bin/npm run db:backup
+```
+
+### There is no login
+
+This is a single-user app with no authentication of any kind. On `localhost`
+that's fine — only you can reach it.
+
+It stops being fine the moment you expose it: anyone who can reach the port has
+full access to your inventory, your sales, your costs, and your connected eBay
+account. So don't port-forward it or put it on a public IP. If you want to use
+it from your phone while photographing stock, put both devices on something
+private like Tailscale rather than opening a port, and set `APP_URL` to the
+address you actually use so eBay's OAuth callback lands in the right place.
+
+### Photo sizes
+
+Photos are stored at 1600px on the long edge, which is what marketplaces want
+for zoom. The copy sent to the AI is downscaled to 1024px first: Gemini tiles
+images into 768px squares and bills per tile, so the smaller copy costs about a
+third of the image tokens and 86% fewer uploaded bytes, while staying legible
+enough to read a size tag. Tune with `AI_PHOTO_MAX_EDGE` and
+`AI_PHOTO_QUALITY` if your items need more or less detail.
 
 ---
 
