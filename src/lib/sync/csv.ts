@@ -57,6 +57,59 @@ const HEADER_HINTS: Record<ImportFieldKey, string[]> = {
   buyerLocation: ['buyer state', 'ship to state', 'buyer city', 'ship to city', 'location'],
 };
 
+/**
+ * Marketplace-specific overrides, applied before the generic hints.
+ *
+ * Generic matching gets the common cases, but export formats disagree about
+ * what a column *means*, not just what it's called, and getting that wrong is
+ * worse than leaving a field blank.
+ *
+ * `blocked` marks a field that must stay unmapped for this marketplace even
+ * though a plausible-looking column exists.
+ */
+const MARKETPLACE_HINTS: Partial<
+  Record<Marketplace, { hints?: Partial<Record<ImportFieldKey, string[]>>; blocked?: ImportFieldKey[] }>
+> = {
+  MERCARI: {
+    hints: {
+      // Mercari's report has no order number. The listing's Item Id is one row
+      // per sale and unique across the file, so it is the stable dedupe key.
+      externalOrderId: ['item id'],
+      // What Mercari charged *the seller* for the label, distinct from what
+      // the buyer paid.
+      shippingCost: ['seller shipping fee'],
+      buyerLocation: ['shipped to state'],
+    },
+    // "Buyer Shipping Fee" is money the buyer paid Mercari for the label. It
+    // never reaches the seller — Mercari's own Net Seller Proceeds column is
+    // item price minus selling fee minus seller shipping, with buyer shipping
+    // nowhere in it. Counting it as revenue overstates profit by the whole
+    // shipping bill, so this field stays unmapped for Mercari.
+    blocked: ['shippingCharged'],
+  },
+};
+
+/**
+ * Columns whose names say they hold money. A text field that latches onto one
+ * of these produces nonsense — "Buyer" matching "Buyer Shipping Fee" writes
+ * 4.99 into the buyer's name.
+ */
+const MONEY_WORDS = [
+  'fee',
+  'price',
+  'cost',
+  'amount',
+  'tax',
+  'total',
+  'proceeds',
+  'subtotal',
+  'discount',
+  // "... Charged to Buyer" / "Buyer Paid ..." name a sum of money, however
+  // much the word "buyer" in them looks like a buyer's name.
+  'charged',
+  'paid',
+];
+
 export interface CsvPreset {
   marketplace: Marketplace;
   label: string;
@@ -93,29 +146,52 @@ export const CSV_PRESETS: CsvPreset[] = [
   },
 ];
 
+/**
+ * A trailing totals/footer line rather than a sale.
+ *
+ * Keyed on the first cell's wording plus the row being mostly empty, so a real
+ * item legitimately titled "Totals binder" isn't discarded.
+ */
+function isSummaryRow(cells: string[]): boolean {
+  const first = String(cells[0] ?? '').trim().toLowerCase();
+  if (!first) return false;
+  const populated = cells.filter((c) => String(c ?? '').trim()).length;
+  const looksLikeFooter =
+    /^(totals?|grand total|sum)\b[:\s]*$/.test(first) || /^report generated/.test(first);
+  return looksLikeFooter && populated < cells.length;
+}
+
 function normalizeHeader(h: string): string {
   return h.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
 /** Best-effort mapping from a file's headers. Always shown to the user to confirm. */
-export function guessMapping(headers: string[]): ColumnMapping {
+export function guessMapping(headers: string[], marketplace?: Marketplace): ColumnMapping {
   const normalized = headers.map((h) => ({ raw: h, norm: normalizeHeader(h) }));
   const mapping: ColumnMapping = {};
   const taken = new Set<string>();
 
+  const overrides = marketplace ? MARKETPLACE_HINTS[marketplace] : undefined;
+  const blocked = new Set<ImportFieldKey>(overrides?.blocked ?? []);
+
   for (const field of IMPORT_FIELDS) {
-    const hints = HEADER_HINTS[field.key];
+    if (blocked.has(field.key)) continue;
+
+    // Marketplace hints first: they encode what a column means here, which
+    // beats a generic name match.
+    const hints = [...(overrides?.hints?.[field.key] ?? []), ...HEADER_HINTS[field.key]];
+
+    // A text field must never land on a column that announces itself as money.
+    const eligible = normalized.filter((h) => {
+      if (taken.has(h.raw)) return false;
+      if (field.kind !== 'text') return true;
+      return !MONEY_WORDS.some((w) => h.norm.includes(w));
+    });
 
     // Exact normalized match first, then substring — "Sold For" should not
     // lose to "Sold For Currency" just because it appears later.
-    const exact = normalized.find(
-      (h) => !taken.has(h.raw) && hints.some((hint) => h.norm === hint),
-    );
-    const partial =
-      exact ??
-      normalized.find(
-        (h) => !taken.has(h.raw) && hints.some((hint) => h.norm.includes(hint)),
-      );
+    const exact = eligible.find((h) => hints.some((hint) => h.norm === hint));
+    const partial = exact ?? eligible.find((h) => hints.some((hint) => h.norm.includes(hint)));
 
     if (partial) {
       mapping[field.key] = partial.raw;
@@ -221,6 +297,10 @@ export function parseCsv(text: string): ParsedCsv {
   for (let i = headerIndex + 1; i < grid.length; i += 1) {
     const cells = grid[i];
     if (!cells.some((c) => String(c ?? '').trim())) continue;
+    // Exports append their own footer — Mercari ends with a "Totals:" line and
+    // a "Report generated on:" line. Counting those as sales would put two
+    // failures in every import report.
+    if (isSummaryRow(cells)) continue;
 
     const row: Record<string, string> = {};
     headers.forEach((h, c) => {

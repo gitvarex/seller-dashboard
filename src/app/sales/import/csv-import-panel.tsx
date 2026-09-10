@@ -50,15 +50,19 @@ export function CsvImportPanel() {
     if (inputRef.current) inputRef.current.value = '';
   }
 
-  function onFile(selected: File) {
-    setFile(selected);
-    setAnalysis(null);
-    setOutcome(null);
-    setError(null);
-
+  /**
+   * Analyse the file for a given marketplace.
+   *
+   * The marketplace is part of the request because column *meaning* differs by
+   * marketplace, not just column names — Mercari's "Buyer Shipping Fee" is
+   * money the buyer paid Mercari, not seller revenue, so it must not be
+   * mapped as income the way eBay's shipping column is.
+   */
+  function analyze(selected: File, forMarketplace: Marketplace) {
     startTransition(async () => {
       const body = new FormData();
       body.append('file', selected);
+      body.append('marketplace', forMarketplace);
       const res = await analyzeCsv(body);
       if (!res.ok) {
         setError(res.error);
@@ -67,6 +71,23 @@ export function CsvImportPanel() {
       setAnalysis(res.analysis);
       setMapping(res.analysis.mapping);
     });
+  }
+
+  function onFile(selected: File) {
+    setFile(selected);
+    setAnalysis(null);
+    setOutcome(null);
+    setError(null);
+    analyze(selected, marketplace);
+  }
+
+  /** Re-guess against the new marketplace's rules rather than keep a mapping
+   *  built for a different one. */
+  function onMarketplaceChange(next: Marketplace) {
+    setMarketplace(next);
+    setOutcome(null);
+    setError(null);
+    if (file) analyze(file, next);
   }
 
   function run(dryRun: boolean) {
@@ -108,10 +129,7 @@ export function CsvImportPanel() {
         <Select
           id="csv-marketplace"
           value={marketplace}
-          onChange={(e) => {
-            setMarketplace(e.target.value as Marketplace);
-            setOutcome(null);
-          }}
+          onChange={(e) => onMarketplaceChange(e.target.value as Marketplace)}
           className="max-w-sm"
         >
           {CSV_PRESETS.map((p) => (

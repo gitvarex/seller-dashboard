@@ -103,6 +103,13 @@ export async function analyzeCsv(
     return { ok: false, error: 'That file is over 20MB. Split it into smaller exports.' };
   }
 
+  // Optional: an unrecognised value just means generic matching, which is the
+  // right behaviour for a file dropped before a marketplace is chosen.
+  const rawMarketplace = formData.get('marketplace');
+  const marketplace = MARKETPLACE_VALUES.includes(rawMarketplace as never)
+    ? (rawMarketplace as (typeof MARKETPLACE_VALUES)[number])
+    : undefined;
+
   const text = await file.text();
   const parsed = parseCsv(text);
 
@@ -117,7 +124,7 @@ export async function analyzeCsv(
     ok: true,
     analysis: {
       headers: parsed.headers,
-      mapping: guessMapping(parsed.headers),
+      mapping: guessMapping(parsed.headers, marketplace),
       sampleRows: parsed.rows.slice(0, 5),
       totalRows: parsed.rows.length,
       parseErrors: parsed.parseErrors,
