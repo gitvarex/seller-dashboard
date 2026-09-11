@@ -36,9 +36,25 @@ function allocate(total: number, lineValue: number, orderValue: number): number 
   return round2((total * lineValue) / orderValue);
 }
 
+/**
+ * Strings exports use to mean "no value".
+ *
+ * Depop writes the literal "N/A" in its SKU column on every row, and SKU is
+ * the strongest matching signal there is — so taken at face value it matched
+ * every garment in the file to the first one, collapsing 49 distinct items
+ * into a single item with 49 units sold. Excel-armoured dashes (`="-"`) show
+ * up in the same exports for the same reason.
+ */
+const BLANK_VALUES = new Set(['N/A', 'NA', 'N.A.', 'NONE', 'NULL', '-', '--', '="-"', '=""']);
+
+function isBlankish(value: string): boolean {
+  return BLANK_VALUES.has(value.toUpperCase());
+}
+
 function normalizeSku(sku: string | null | undefined): string | null {
   const s = sku?.trim();
-  return s ? s.toUpperCase() : null;
+  if (!s || isBlankish(s)) return null;
+  return s.toUpperCase();
 }
 
 /**
@@ -163,6 +179,7 @@ async function writeLedger(
     shippingCharged: number;
     fees: number;
     shippingCost: number;
+    otherCosts: number;
   },
 ): Promise<void> {
   // Replace rather than append — a re-sync with corrected fees must not leave
@@ -199,6 +216,14 @@ async function writeLedger(
       amount: -money.shippingCost,
       description: 'Postage & packaging',
       category: 'Shipping',
+    });
+  }
+  if (money.otherCosts > 0) {
+    entries.push({
+      type: 'EXPENSE',
+      amount: -money.otherCosts,
+      description: 'Promotion & other selling costs',
+      category: 'Fees',
     });
   }
 
@@ -348,6 +373,7 @@ export async function importOrders(
           marketplaceFees: share(orderFees),
           paymentFees: share(orderPaymentFees),
           shippingCost: share(order.shippingCost ?? 0),
+          otherCosts: share(order.otherCosts ?? 0),
         };
 
         const existing = await prisma.sale.findUnique({
@@ -407,6 +433,7 @@ export async function importOrders(
             shippingCharged: saleMoney.shippingCharged,
             fees: round2(saleMoney.marketplaceFees + saleMoney.paymentFees),
             shippingCost: saleMoney.shippingCost,
+            otherCosts: saleMoney.otherCosts,
           },
         );
 

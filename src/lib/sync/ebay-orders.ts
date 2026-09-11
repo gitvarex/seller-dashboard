@@ -174,6 +174,8 @@ function mapOrder(order: EbayOrder): ImportedOrder | null {
     // Postage isn't in the order payload; it comes from the shipping label,
     // which is a different API. Left null so the seller fills it in.
     shippingCost: null,
+    // eBay's order feed carries no advertising or promotion spend.
+    otherCosts: null,
     buyerName: order.buyer?.username ?? null,
     buyerLocation: buyerLocation || null,
     raw: order,

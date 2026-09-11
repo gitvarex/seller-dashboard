@@ -154,6 +154,33 @@ rather than papered over:
 - **Fees, when the source omits them.** Then standard rates are estimated and
   the run says so. Map a fee column if your export has one.
 
+### Depop exports
+
+Depop's sales report is the awkward one, and the importer compensates:
+
+- **No order id of any kind.** One is derived from the sale's date, time, and
+  buyer, which is stable across exports, so re-importing an overlapping period
+  still updates rather than duplicates. It is deliberately order-level, so the
+  several rows of a Depop bundle reassemble into one order with the fees spread
+  across its items.
+- **No title column.** The listing copy lives in `Description`; its first line
+  is used, or its first sentence when a seller wrote everything as one
+  paragraph.
+- **`Buyer Marketplace Fee` is not yours.** Depop charges it to the buyer on
+  top of the price. Mapped as a selling fee it would understate profit, so that
+  column is refused.
+- **`Buyer shipping cost` is yours**, unlike Mercari's equivalent — Depop's
+  Total is item + buyer shipping + tax, and you buy the label out of it
+  (`USPS Cost`).
+- **`Boosting fee`** is real advertising spend and posts to the ledger.
+- **Fully refunded sales are skipped**, since counting them as revenue would
+  inflate takings and then ask you to cost stock that came back. The import
+  report lists each one.
+- **`N/A` in the SKU column is treated as empty.** Taken literally it matches
+  every row to the first one.
+
+### Matching
+
 Sales are matched to inventory by SKU first, then by exact title. Title
 matching is deliberately strict — a fuzzy match that attaches a sale to the
 wrong item corrupts that item's history silently.

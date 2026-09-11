@@ -39,6 +39,8 @@ export interface ImportedOrder {
   marketplaceFees: number | null;
   paymentFees: number | null;
   shippingCost: number | null;
+  /** Seller costs that aren't fees or postage — Depop's boosting spend. */
+  otherCosts: number | null;
 
   buyerName?: string | null;
   buyerLocation?: string | null;

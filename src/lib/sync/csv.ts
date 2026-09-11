@@ -20,6 +20,7 @@ import type { ImportedOrder } from './types';
 export const IMPORT_FIELDS = [
   { key: 'externalOrderId', label: 'Order ID', required: true, kind: 'text' },
   { key: 'soldAt', label: 'Sale date', required: true, kind: 'date' },
+  { key: 'soldAtTime', label: 'Time of sale', required: false, kind: 'text' },
   { key: 'title', label: 'Item title', required: true, kind: 'text' },
   { key: 'salePrice', label: 'Sale price', required: true, kind: 'money' },
   { key: 'sku', label: 'SKU / custom label', required: false, kind: 'text' },
@@ -29,6 +30,8 @@ export const IMPORT_FIELDS = [
   { key: 'marketplaceFees', label: 'Selling fees', required: false, kind: 'money' },
   { key: 'paymentFees', label: 'Payment processing fees', required: false, kind: 'money' },
   { key: 'shippingCost', label: 'Postage you paid', required: false, kind: 'money' },
+  { key: 'otherCosts', label: 'Other seller costs', required: false, kind: 'money' },
+  { key: 'refundedAmount', label: 'Refunded to buyer', required: false, kind: 'money' },
   { key: 'buyerName', label: 'Buyer', required: false, kind: 'text' },
   { key: 'buyerLocation', label: 'Buyer location', required: false, kind: 'text' },
 ] as const;
@@ -44,6 +47,8 @@ export type ColumnMapping = Partial<Record<ImportFieldKey, string>>;
 const HEADER_HINTS: Record<ImportFieldKey, string[]> = {
   externalOrderId: ['order number', 'order id', 'orderid', 'transaction id', 'sales record'],
   soldAt: ['sale date', 'sold date', 'date sold', 'order date', 'purchase date', 'date', 'created'],
+  // Only used to tell same-day orders apart when an export has no order id.
+  soldAtTime: ['time of sale', 'sale time', 'time'],
   title: ['item title', 'title', 'item name', 'listing title', 'product', 'description of item'],
   salePrice: ['sold for', 'item price', 'sale price', 'price', 'item subtotal', 'gross amount', 'sold price'],
   sku: ['custom label', 'sku', 'item id', 'seller sku'],
@@ -53,6 +58,8 @@ const HEADER_HINTS: Record<ImportFieldKey, string[]> = {
   marketplaceFees: ['final value fee', 'selling fee', 'marketplace fee', 'commission', 'fees', 'seller fee'],
   paymentFees: ['payment processing', 'processing fee', 'payment fee', 'transaction fee'],
   shippingCost: ['shipping cost', 'label cost', 'postage cost', 'shipping label', 'you paid shipping'],
+  otherCosts: ['boosting fee', 'promotion', 'advertising', 'ad fee', 'other cost'],
+  refundedAmount: ['refunded to buyer', 'refund amount', 'refunded'],
   buyerName: ['buyer', 'buyer username', 'buyer name', 'customer'],
   buyerLocation: ['buyer state', 'ship to state', 'buyer city', 'ship to city', 'location'],
 };
@@ -68,7 +75,18 @@ const HEADER_HINTS: Record<ImportFieldKey, string[]> = {
  * though a plausible-looking column exists.
  */
 const MARKETPLACE_HINTS: Partial<
-  Record<Marketplace, { hints?: Partial<Record<ImportFieldKey, string[]>>; blocked?: ImportFieldKey[] }>
+  Record<
+    Marketplace,
+    {
+      hints?: Partial<Record<ImportFieldKey, string[]>>;
+      /** Fields that must stay unmapped here. */
+      blocked?: ImportFieldKey[];
+      /** Columns no field may claim, normalized. */
+      blockedColumns?: string[];
+      /** Export has no order id; derive a stable one from the row. */
+      deriveOrderId?: boolean;
+    }
+  >
 > = {
   MERCARI: {
     hints: {
@@ -86,6 +104,35 @@ const MARKETPLACE_HINTS: Partial<
     // nowhere in it. Counting it as revenue overstates profit by the whole
     // shipping bill, so this field stays unmapped for Mercari.
     blocked: ['shippingCharged'],
+  },
+
+  DEPOP: {
+    hints: {
+      // No title column: the listing's copy lives in Description, whose first
+      // line is the title and the rest the body. See TITLE_FIRST_LINE.
+      title: ['description'],
+      // Depop dropped US seller fees, so this column is all zeroes — but map
+      // it anyway rather than leaving the field to a looser guess.
+      marketplaceFees: ['depop fee'],
+      paymentFees: ['depop payments fee'],
+      // Unlike Mercari, what the buyer pays for shipping reaches the seller:
+      // Total is item + buyer shipping + tax, and the seller buys the label
+      // out of it (USPS Cost).
+      shippingCharged: ['buyer shipping cost'],
+      shippingCost: ['usps cost'],
+      otherCosts: ['boosting fee'],
+      refundedAmount: ['refunded to buyer amount'],
+      soldAtTime: ['time of sale'],
+      buyerName: ['buyer'],
+      buyerLocation: ['state'],
+    },
+    // Charged to the buyer on top of the sale price. It is Depop's revenue,
+    // never the seller's cost, and mapping it as a selling fee understates
+    // profit by the whole amount.
+    blockedColumns: ['buyer marketplace fee'],
+    // Depop's export carries no order or transaction id at all, so one is
+    // derived; see synthesizeOrderId.
+    deriveOrderId: true,
   },
 };
 
@@ -161,6 +208,82 @@ function isSummaryRow(cells: string[]): boolean {
   return looksLikeFooter && populated < cells.length;
 }
 
+/**
+ * The title out of a description field.
+ *
+ * Depop has no title column — the listing's copy is one field whose first line
+ * is the title and whose remainder is the body. Taking the whole thing would
+ * put a paragraph in every row of the sales table and make title matching
+ * useless, so the first non-empty line is the title and the rest is dropped.
+ */
+export function firstLine(value: string): string {
+  for (const line of value.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed) return trimmed;
+  }
+  return value.trim();
+}
+
+/** Long enough to be a real title, short enough not to be the whole listing. */
+const TITLE_SENTENCE_MIN = 20;
+const TITLE_BLOB_THRESHOLD = 90;
+
+/**
+ * A usable title out of a free-text description field.
+ *
+ * The first line is the title in a well-formed description. Some sellers type
+ * the title and the body as one unbroken paragraph, though, and 200 characters
+ * of sales patter is not a title: it reads badly in the sales table and it
+ * defeats matching a later sale of the same product by title. So when there is
+ * no line break to go on and the text is long, the first sentence stands in.
+ *
+ * Only applied to run-on text: a normal title that happens to contain a full
+ * stop ("Nike Air Max sz 10.5") is under the threshold and comes back whole.
+ */
+export function titleFromDescription(value: string): string {
+  const line = firstLine(value);
+  if (line.length <= TITLE_BLOB_THRESHOLD) return line;
+
+  const sentenceEnd = line.search(/[.!?]\s/);
+  if (sentenceEnd >= TITLE_SENTENCE_MIN) return line.slice(0, sentenceEnd).trim();
+  return line;
+}
+
+/**
+ * A stable order key for exports that carry no id.
+ *
+ * Idempotency is the whole reason the importer insists on an order id: it is
+ * what lets you re-download an overlapping period without duplicating every
+ * sale. Depop ships no id of any kind, so one is derived from the parts of the
+ * row that identify the *order* — when it happened and who bought — which are
+ * the same in every export of the same period.
+ *
+ * Deliberately order-level rather than row-level: a Depop bundle is several
+ * rows sharing a timestamp and buyer, with the order's money on the first row
+ * only. Keying them together lets mergeByOrderId reassemble the order and
+ * spread that money across its line items, instead of booking one row with all
+ * the fees and the rest with none.
+ */
+function synthesizeOrderId(row: Record<string, string>, mapping: ColumnMapping): string | null {
+  const parts = [
+    mapping.soldAt ? row[mapping.soldAt] : '',
+    mapping.soldAtTime ? row[mapping.soldAtTime] : '',
+    mapping.buyerName ? row[mapping.buyerName] : '',
+  ]
+    .map((v) => String(v ?? '').trim())
+    .filter(Boolean);
+
+  if (parts.length === 0) return null;
+
+  // Short, stable, and readable enough to trace back to a row by eye.
+  let hash = 0;
+  const joined = parts.join('|').toLowerCase();
+  for (let i = 0; i < joined.length; i += 1) {
+    hash = (hash * 31 + joined.charCodeAt(i)) | 0;
+  }
+  return `derived-${Math.abs(hash).toString(36)}`;
+}
+
 function normalizeHeader(h: string): string {
   return h.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
@@ -173,6 +296,7 @@ export function guessMapping(headers: string[], marketplace?: Marketplace): Colu
 
   const overrides = marketplace ? MARKETPLACE_HINTS[marketplace] : undefined;
   const blocked = new Set<ImportFieldKey>(overrides?.blocked ?? []);
+  const blockedColumns = new Set(overrides?.blockedColumns ?? []);
 
   for (const field of IMPORT_FIELDS) {
     if (blocked.has(field.key)) continue;
@@ -184,6 +308,7 @@ export function guessMapping(headers: string[], marketplace?: Marketplace): Colu
     // A text field must never land on a column that announces itself as money.
     const eligible = normalized.filter((h) => {
       if (taken.has(h.raw)) return false;
+      if (blockedColumns.has(h.norm)) return false;
       if (field.kind !== 'text') return true;
       return !MONEY_WORDS.some((w) => h.norm.includes(w));
     });
@@ -200,6 +325,10 @@ export function guessMapping(headers: string[], marketplace?: Marketplace): Colu
   }
 
   return mapping;
+}
+
+function formatUsd(n: number): string {
+  return `$${n.toFixed(2)}`;
 }
 
 /** Strip currency symbols, thousands separators, and parentheses-negatives. */
@@ -329,6 +458,7 @@ export function mapCsvRows(
 ): CsvMapResult {
   const orders: ImportedOrder[] = [];
   const rejected: { row: number; reason: string }[] = [];
+  const overrides = MARKETPLACE_HINTS[marketplace];
 
   const get = (row: Record<string, string>, key: ImportFieldKey): string | undefined => {
     const column = mapping[key];
@@ -338,7 +468,9 @@ export function mapCsvRows(
   rows.forEach((row, i) => {
     const rowNumber = i + 2; // +1 for zero-index, +1 for the header line
 
-    const title = get(row, 'title')?.trim();
+    // A description column carries the title on its first line; a real title
+    // column is a single line anyway, so this is safe either way.
+    const title = titleFromDescription(get(row, 'title') ?? '').slice(0, 200);
     if (!title) {
       rejected.push({ row: rowNumber, reason: 'No item title.' });
       return;
@@ -362,7 +494,24 @@ export function mapCsvRows(
       return;
     }
 
-    const rawOrderId = get(row, 'externalOrderId')?.trim();
+    // A refund that returns the whole sale price is not revenue. Importing it
+    // as one would inflate takings and then ask for a cost on stock that came
+    // back. Partial refunds stay, since the sale did happen.
+    const refunded = mapping.refundedAmount ? parseMoney(get(row, 'refundedAmount')) : 0;
+    if (refunded > 0 && refunded >= salePrice) {
+      rejected.push({
+        row: rowNumber,
+        reason: `Fully refunded (${formatUsd(refunded)} back to the buyer) — skipped so it doesn't count as a sale.`,
+      });
+      return;
+    }
+
+    // Most exports carry an order id. Depop carries none, so derive one from
+    // the row; see synthesizeOrderId.
+    const rawOrderId =
+      get(row, 'externalOrderId')?.trim() ||
+      (overrides?.deriveOrderId ? synthesizeOrderId(row, mapping) : null);
+
     if (!rawOrderId) {
       rejected.push({
         row: rowNumber,
@@ -379,6 +528,7 @@ export function mapCsvRows(
     const feeCol = mapping.marketplaceFees;
     const payCol = mapping.paymentFees;
     const shipCostCol = mapping.shippingCost;
+    const otherCol = mapping.otherCosts;
 
     orders.push({
       marketplace,
@@ -398,6 +548,7 @@ export function mapCsvRows(
       marketplaceFees: feeCol ? Math.abs(parseMoney(get(row, 'marketplaceFees'))) : null,
       paymentFees: payCol ? Math.abs(parseMoney(get(row, 'paymentFees'))) : null,
       shippingCost: shipCostCol ? Math.abs(parseMoney(get(row, 'shippingCost'))) : null,
+      otherCosts: otherCol ? Math.abs(parseMoney(get(row, 'otherCosts'))) : null,
       buyerName: get(row, 'buyerName')?.trim() || null,
       buyerLocation: get(row, 'buyerLocation')?.trim() || null,
       raw: row,
@@ -437,6 +588,9 @@ export function mergeByOrderId(orders: ImportedOrder[]): ImportedOrder[] {
     }
     if (order.shippingCost !== null) {
       existing.shippingCost = Math.max(existing.shippingCost ?? 0, order.shippingCost);
+    }
+    if (order.otherCosts !== null) {
+      existing.otherCosts = Math.max(existing.otherCosts ?? 0, order.otherCosts);
     }
   }
 
