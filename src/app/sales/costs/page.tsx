@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { getMissingCostSummary, listItemsMissingCost } from '@/lib/cogs';
+import { getMissingCostSummary, isBundleTitle, listItemsMissingCost } from '@/lib/cogs';
 import { formatMoney } from '@/lib/money';
 import { PageHeader } from '@/components/ui';
 import { CostQueue, type QueueItem } from './cost-queue';
@@ -18,6 +18,7 @@ export default async function CostBackfillPage() {
     title: item.title,
     sku: item.sku,
     photoUrl: item.photoUrl,
+    isBundle: isBundleTitle(item.title),
     unitsSold: item.unitsSold,
     netProceeds: item.netProceeds,
     sales: item.sales.map((s) => ({

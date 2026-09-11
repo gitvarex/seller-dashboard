@@ -1,5 +1,6 @@
 import { prisma } from '../db';
 import { MISSING_COST_WHERE } from '../cogs';
+import { isBundleTitle } from '../title-match';
 import { estimateFees, round2, toCents } from '../money';
 import type { Marketplace } from '../enums';
 import type {
@@ -63,7 +64,12 @@ async function matchItem(
   }
 
   const title = line.title.trim();
-  if (title.length > 8) {
+
+  // Title matching is what collapses twenty sales of the same product onto one
+  // item. A bundle title names the *buyer*, not the goods, so the same title
+  // twice means two unrelated orders — merging them would put both sales under
+  // one cost basis and quietly misprice both.
+  if (title.length > 8 && !isBundleTitle(title)) {
     const byTitle = await prisma.item.findFirst({
       where: { title: { equals: title } },
       select: { id: true },

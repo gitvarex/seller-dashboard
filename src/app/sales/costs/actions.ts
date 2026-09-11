@@ -2,10 +2,11 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { confirmItemCost, skipItemCost } from '@/lib/cogs';
+import { confirmItemCosts, skipItemCosts } from '@/lib/cogs';
 
 const confirmSchema = z.object({
-  itemId: z.string().min(1),
+  /** One or many: the grouped path sends every item sharing a title. */
+  itemIds: z.array(z.string().min(1)).min(1).max(500),
   // Zero is valid and meaningful here: it records "this was free".
   unitCost: z.coerce
     .number()
@@ -36,7 +37,7 @@ export async function confirmCost(input: unknown): Promise<CostActionResult> {
     return { ok: false, error: parsed.error.issues[0]?.message ?? 'Check that cost.' };
   }
 
-  const { itemId, unitCost, purchaseDate, sourceName, overwrite } = parsed.data;
+  const { itemIds, unitCost, purchaseDate, sourceName, overwrite } = parsed.data;
 
   let parsedDate: Date | null | undefined;
   if (purchaseDate !== undefined) {
@@ -50,7 +51,7 @@ export async function confirmCost(input: unknown): Promise<CostActionResult> {
   }
 
   try {
-    const result = await confirmItemCost(itemId, unitCost, {
+    const result = await confirmItemCosts(itemIds, unitCost, {
       purchaseDate: parsedDate,
       sourceName,
       overwrite,
@@ -65,16 +66,18 @@ export async function confirmCost(input: unknown): Promise<CostActionResult> {
   }
 }
 
-export async function markCostUnknown(itemId: string): Promise<CostActionResult> {
-  if (!itemId) return { ok: false, error: 'Item not found.' };
+export async function markCostUnknown(itemIds: string[]): Promise<CostActionResult> {
+  if (!Array.isArray(itemIds) || itemIds.length === 0) {
+    return { ok: false, error: 'Nothing to update.' };
+  }
   try {
-    await skipItemCost(itemId);
+    await skipItemCosts(itemIds);
     revalidateMoneyViews();
     return { ok: true, salesUpdated: 0, profitCorrection: 0 };
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : 'That item could not be updated.',
+      error: err instanceof Error ? err.message : 'Those items could not be updated.',
     };
   }
 }

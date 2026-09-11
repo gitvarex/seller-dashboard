@@ -1,6 +1,7 @@
 import { prisma } from './db';
 import { computeSaleMoney, round2, sumMoney } from './money';
 import type { Marketplace } from './enums';
+export { isBundleTitle, costGroupKey } from './title-match';
 
 /**
  * Cost-basis backfill.
@@ -278,6 +279,35 @@ async function writePurchaseEntry(
       origin: 'AUTO',
     },
   });
+}
+
+/**
+ * Apply one cost across several items — the grouped path.
+ *
+ * Sequential rather than concurrent: these are small writes against a local
+ * SQLite file, where parallel transactions buy nothing and contend for the
+ * same write lock.
+ */
+export async function confirmItemCosts(
+  itemIds: string[],
+  unitCost: number,
+  options: { purchaseDate?: Date | null; sourceName?: string | null; overwrite?: boolean } = {},
+): Promise<ApplyCostResult> {
+  let salesUpdated = 0;
+  let profitCorrection = 0;
+
+  for (const id of itemIds) {
+    const r = await confirmItemCost(id, unitCost, options);
+    salesUpdated += r.salesUpdated;
+    profitCorrection = round2(profitCorrection + r.profitCorrection);
+  }
+
+  return { salesUpdated, profitCorrection };
+}
+
+/** Park several items at once. */
+export async function skipItemCosts(itemIds: string[], note?: string): Promise<void> {
+  for (const id of itemIds) await skipItemCost(id, note);
 }
 
 /**
