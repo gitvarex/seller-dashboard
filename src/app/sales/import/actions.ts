@@ -7,6 +7,8 @@ import { fetchEbayOrders } from '@/lib/sync/ebay-orders';
 import { importOrders } from '@/lib/sync/import';
 import {
   guessMapping,
+  derivesOrderId,
+  IMPORT_FIELDS,
   mapCsvRows,
   mergeByOrderId,
   parseCsv,
@@ -178,12 +180,16 @@ export async function commitCsvImport(
 
   const { marketplace, mapping, dryRun, filename } = parsedInput.data;
 
-  for (const required of ['externalOrderId', 'soldAt', 'title', 'salePrice'] as const) {
-    if (!mapping[required]) {
-      return {
-        ok: false,
-        error: `Map a column to "${required}" before importing.`,
-      };
+  // Order id is required, but some exports carry none and have one derived
+  // from the row — there is no column for the user to map in that case.
+  const required = (['externalOrderId', 'soldAt', 'title', 'salePrice'] as const).filter(
+    (key) => !(key === 'externalOrderId' && derivesOrderId(marketplace as Marketplace)),
+  );
+
+  for (const key of required) {
+    if (!mapping[key]) {
+      const label = IMPORT_FIELDS.find((f) => f.key === key)?.label ?? key;
+      return { ok: false, error: `Map a column to "${label}" before importing.` };
     }
   }
 

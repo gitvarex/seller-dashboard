@@ -10,7 +10,13 @@ import {
   Select,
   Spinner,
 } from '@/components/ui';
-import { CSV_PRESETS, IMPORT_FIELDS, type ColumnMapping, type ImportFieldKey } from '@/lib/sync/csv';
+import {
+  CSV_PRESETS,
+  derivesOrderId,
+  IMPORT_FIELDS,
+  type ColumnMapping,
+  type ImportFieldKey,
+} from '@/lib/sync/csv';
 import { MARKETPLACE_LABELS, type Marketplace } from '@/lib/enums';
 import { ImportResultPanel } from './import-result';
 import {
@@ -110,7 +116,12 @@ export function CsvImportPanel() {
     });
   }
 
-  const missingRequired = IMPORT_FIELDS.filter((f) => f.required && !mapping[f.key]);
+  // Depop ships no order id, so one is derived from the row. The field is
+  // still required — it just isn't the user's to supply.
+  const orderIdDerived = derivesOrderId(marketplace);
+  const missingRequired = IMPORT_FIELDS.filter(
+    (f) => f.required && !mapping[f.key] && !(f.key === 'externalOrderId' && orderIdDerived),
+  );
 
   // Columns present in the file that nothing reads. Auto-detection deliberately
   // doesn't guess at ambiguous ones — Mercari's "Shipping Fee" is buyer-paid on
@@ -265,6 +276,15 @@ export function CsvImportPanel() {
               })}
             </div>
           </div>
+
+          {orderIdDerived && !mapping.externalOrderId ? (
+            <Callout tone="neutral" icon={<Info className="size-4" />}>
+              {MARKETPLACE_LABELS[marketplace]}&apos;s export has no order number, so one
+              is built from each sale&apos;s date, time and buyer. That stays the same in
+              every export, so re-importing an overlapping period updates these sales
+              instead of duplicating them.
+            </Callout>
+          ) : null}
 
           {missingRequired.length > 0 ? (
             <Callout tone="warning">

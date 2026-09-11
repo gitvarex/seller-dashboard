@@ -292,6 +292,18 @@ function synthesizeOrderId(row: Record<string, string>, mapping: ColumnMapping):
   return `derived-${Math.abs(hash).toString(36)}`;
 }
 
+/**
+ * True when this marketplace's export carries no order id and one is derived
+ * from the row instead.
+ *
+ * The importer treats an order id as required — it is what makes re-importing
+ * an overlapping period safe. Where it is derived, the requirement is met
+ * without a column to map, and the UI must not demand one.
+ */
+export function derivesOrderId(marketplace: Marketplace): boolean {
+  return MARKETPLACE_HINTS[marketplace]?.deriveOrderId === true;
+}
+
 function normalizeHeader(h: string): string {
   return h.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
