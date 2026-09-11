@@ -115,10 +115,9 @@ const MARKETPLACE_HINTS: Partial<
       // it anyway rather than leaving the field to a looser guess.
       marketplaceFees: ['depop fee'],
       paymentFees: ['depop payments fee'],
-      // Unlike Mercari, what the buyer pays for shipping reaches the seller:
-      // Total is item + buyer shipping + tax, and the seller buys the label
-      // out of it (USPS Cost).
-      shippingCharged: ['buyer shipping cost'],
+      // USPS Cost is what Depop charged the seller for the label. It is zero
+      // whenever Depop supplies the label, which is the normal case; mapped so
+      // that a run where they do charge is captured.
       shippingCost: ['usps cost'],
       otherCosts: ['boosting fee'],
       refundedAmount: ['refunded to buyer amount'],
@@ -130,6 +129,15 @@ const MARKETPLACE_HINTS: Partial<
     // never the seller's cost, and mapping it as a selling fee understates
     // profit by the whole amount.
     blockedColumns: ['buyer marketplace fee'],
+    // "Buyer shipping cost" is the buyer paying Depop for postage, in exchange
+    // for which Depop issues the seller a label. The seller neither pays for
+    // the label nor receives that money, so it is not revenue — the same
+    // arrangement as Mercari, despite Depop's Total column including it
+    // (Total is what the buyer paid, not what the seller is owed).
+    //
+    // Worth knowing: the payment fee is charged on that Total, so a seller
+    // does pay a processing fee on postage money they never see.
+    blocked: ['shippingCharged'],
     // Depop's export carries no order or transaction id at all, so one is
     // derived; see synthesizeOrderId.
     deriveOrderId: true,

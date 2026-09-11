@@ -12,6 +12,8 @@
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
     "db:clear": "tsx prisma/clear.ts",
+    "db:doctor": "tsx prisma/doctor.ts",
+    "db:repair": "tsx prisma/repair.ts",
     "db:backup": "tsx prisma/backup.ts",
     "db:studio": "prisma studio",
     "db:reset": "prisma migrate reset --force && npm run db:seed",

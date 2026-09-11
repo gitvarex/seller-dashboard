@@ -169,9 +169,13 @@ Depop's sales report is the awkward one, and the importer compensates:
 - **`Buyer Marketplace Fee` is not yours.** Depop charges it to the buyer on
   top of the price. Mapped as a selling fee it would understate profit, so that
   column is refused.
-- **`Buyer shipping cost` is yours**, unlike Mercari's equivalent — Depop's
-  Total is item + buyer shipping + tax, and you buy the label out of it
-  (`USPS Cost`).
+- **`Buyer shipping cost` is not yours.** The buyer pays Depop for postage and
+  Depop issues you the label, so you neither pay for it nor receive that money.
+  Depop's `Total` column includes it because that is what the *buyer* paid, not
+  what you are owed — counted as revenue it overstates takings by the whole
+  shipping bill. (You do pay the processing fee on it, since that is charged on
+  the Total.) `USPS Cost` is mapped for the case where Depop does bill you for
+  a label; it is normally zero.
 - **`Boosting fee`** is real advertising spend and posts to the ledger.
 - **Fully refunded sales are skipped**, since counting them as revenue would
   inflate takings and then ask you to cost stock that came back. The import
@@ -235,6 +239,32 @@ Category, store subscription, and promoted-listing spend all move the number.
 Overwrite the fee fields with the real figures from your payout report — the
 recorded sale uses whatever you confirm, and cost basis is snapshotted at sale
 time so later edits never rewrite history.
+
+---
+
+## Checking and repairing an import
+
+Older versions of the importer got some columns wrong. `npm run db:doctor`
+reads the database and says which of those mistakes, if any, are actually in
+it — bundles merged with each other, buyer shipping counted as revenue, export
+footers imported as items, products collapsed by a placeholder SKU, postage
+that was never picked up.
+
+```bash
+npm run db:doctor                      # read-only; changes nothing
+npm run db:repair -- --all             # apply every repair it suggests
+```
+
+The repairs are targeted and **keep every cost already entered by hand**. That
+matters more than it sounds: clearing and re-importing is trivial for the
+machine and expensive for the person who spent an evening costing two hundred
+sales. Where a repair genuinely cannot preserve an answer — splitting two
+bundles that had been merged into one — only the affected rows go back into the
+cost queue.
+
+Postage is recoverable because each imported sale keeps the CSV row it came
+from, so a column an old mapping missed can be read back later without
+re-importing anything.
 
 ---
 
