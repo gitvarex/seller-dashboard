@@ -29,6 +29,9 @@ import {
 import { CONDITION_LABELS, type Condition, type Marketplace } from '@/lib/enums';
 import { CrossListPanel, ExportPacketView } from './cross-list-panel';
 import { RecordSaleForm } from './record-sale-form';
+import { SaleAttachments } from './sale-attachments';
+import { AttachmentsPanel } from '@/components/attachments-panel';
+import { MARKETPLACE_LABELS } from '@/lib/enums';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,7 +44,11 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
       include: {
         photos: { orderBy: { position: 'asc' } },
         listings: { orderBy: { marketplace: 'asc' } },
-        sales: { orderBy: { soldAt: 'desc' } },
+        sales: {
+          orderBy: { soldAt: 'desc' },
+          include: { attachments: { orderBy: { createdAt: 'desc' } } },
+        },
+        attachments: { orderBy: { createdAt: 'desc' } },
         comps: { orderBy: [{ isSold: 'desc' }, { price: 'asc' }] },
       },
     }),
@@ -427,6 +434,27 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
             </div>
           </Card>
 
+          {/* --------------------------- Paperwork -------------------------- */}
+          <Card>
+            <CardHeader
+              title="Receipts & documents"
+              subtitle="What you paid for this item. A cost basis you typed is an assertion; the receipt behind it is evidence."
+            />
+            <AttachmentsPanel
+              attachments={item.attachments.map((a) => ({
+                id: a.id,
+                kind: a.kind,
+                filename: a.filename,
+                mimeType: a.mimeType,
+                bytes: a.bytes,
+                notes: a.notes,
+                createdAt: a.createdAt.toISOString(),
+              }))}
+              itemId={item.id}
+              defaultKind="PURCHASE_RECEIPT"
+            />
+          </Card>
+
           {/* ----------------------------- Sales ---------------------------- */}
           {item.sales.length > 0 ? (
             <Card>
@@ -442,6 +470,7 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
                     <Th className="text-right">Gross</Th>
                     <Th className="text-right">Fees</Th>
                     <Th className="text-right">Profit</Th>
+                    <Th className="text-right">Paperwork</Th>
                   </tr>
                 </thead>
                 <tbody>
@@ -467,6 +496,23 @@ export default async function ItemPage({ params }: { params: Promise<{ id: strin
                           >
                             {formatMoney(money.profit)}
                           </span>
+                        </Td>
+                        <Td className="text-right">
+                          <SaleAttachments
+                            saleId={sale.id}
+                            label={`${MARKETPLACE_LABELS[sale.marketplace as Marketplace] ?? sale.marketplace} · ${formatDate(sale.soldAt)}${
+                              sale.orderNumber ? ` · ${sale.orderNumber}` : ''
+                            }`}
+                            attachments={sale.attachments.map((a) => ({
+                              id: a.id,
+                              kind: a.kind,
+                              filename: a.filename,
+                              mimeType: a.mimeType,
+                              bytes: a.bytes,
+                              notes: a.notes,
+                              createdAt: a.createdAt.toISOString(),
+                            }))}
+                          />
                         </Td>
                       </tr>
                     );

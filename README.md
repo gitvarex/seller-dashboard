@@ -242,6 +242,29 @@ time so later edits never rewrite history.
 
 ---
 
+## Receipts and invoices
+
+Every item and every sale can carry documents: **Receipts & documents** on an
+item page for what you paid, and the paperclip in the **Paperwork** column of
+the sales tables for what the marketplace billed and collected. PDFs and photos
+both work, and files open in a new tab rather than downloading.
+
+The point is evidence. A cost basis you typed is an assertion; the receipt
+behind it is what survives an audit.
+
+These files are stored in `private/attachments/`, deliberately **not** in
+`public/`, where listing photos live. A listing photo is meant to be fetched by
+strangers — marketplaces pull them by URL. A receipt carries a name, an
+address, and often the last four of a card, so it is served through
+`/api/attachments/<id>` instead, looked up by row rather than by path. The
+directory is gitignored.
+
+Originals are stored byte-for-byte. Listing photos get re-encoded and
+downscaled; a receipt is evidence, and recompressing it weakens the thing it
+exists for.
+
+---
+
 ## Checking and repairing an import
 
 Older versions of the importer got some columns wrong. `npm run db:doctor`

@@ -41,7 +41,9 @@ export function Modal({
         if (e.target === ref.current) onClose();
       }}
       className={cn(
-        'w-[min(92vw,560px)] rounded-xl border border-line bg-surface p-0 text-ink shadow-overlay',
+        // `m-auto` restores the centring a native <dialog> does by default —
+        // the CSS reset zeroes its margins along with everything else.
+        'm-auto w-[min(92vw,560px)] rounded-xl border border-line bg-surface p-0 text-ink shadow-overlay',
         'backdrop:bg-black/40 backdrop:backdrop-blur-[1px]',
         'open:animate-in',
         className,

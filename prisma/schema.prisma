@@ -85,6 +85,7 @@ model Item {
   sales        Sale[]
   comps        Comp[]
   transactions Transaction[]
+  attachments  Attachment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -183,6 +184,7 @@ model Sale {
   notes         String?
 
   transactions Transaction[]
+  attachments  Attachment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -291,6 +293,43 @@ model SyncRun {
   finishedAt DateTime?
 
   @@index([marketplace, startedAt])
+}
+
+/// A receipt, invoice, or other document filed against an item or a sale.
+///
+/// The paper trail is the part of the books that has to survive an audit: a
+/// cost basis you typed is an assertion, the receipt behind it is evidence.
+/// Attached to an Item for what you paid, to a Sale for what the marketplace
+/// billed and collected.
+///
+/// Files live outside `public/` and are served through an authenticated route,
+/// because a receipt carries a name, an address, and often the last digits of
+/// a card — not something to leave sitting at a guessable static URL.
+model Attachment {
+  id String @id @default(cuid())
+
+  /// PURCHASE_RECEIPT | SALE_INVOICE | SHIPPING_LABEL | OTHER
+  kind String @default("PURCHASE_RECEIPT")
+
+  /// What the seller uploaded it as; shown in the UI and used for download.
+  filename String
+  /// Opaque name on disk. Never derived from the original, so a crafted
+  /// filename cannot escape the attachments directory.
+  storedName String @unique
+  mimeType   String
+  bytes      Int
+
+  notes String?
+
+  itemId String?
+  item   Item?   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  saleId String?
+  sale   Sale?   @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([itemId])
+  @@index([saleId])
 }
 
 /// Free-form key/value app settings (fee rates, currency, defaults).

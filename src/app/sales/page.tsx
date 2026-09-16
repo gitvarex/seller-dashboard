@@ -8,6 +8,7 @@ import { Button, Card, EmptyState, PageHeader, Table, Td, Th } from '@/component
 import { StatTile } from '@/components/stat-tile';
 import { MarketplaceTag } from '@/components/status-badges';
 import { MARKETPLACE_LABELS, type Marketplace } from '@/lib/enums';
+import { SaleAttachments } from '@/app/inventory/[id]/sale-attachments';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,7 +37,10 @@ export default async function SalesPage({
         : {}),
       ...(marketplaceFilter ? { marketplace: marketplaceFilter } : {}),
     },
-    include: { item: { select: { id: true, title: true, sku: true } } },
+    include: {
+      item: { select: { id: true, title: true, sku: true } },
+      attachments: { orderBy: { createdAt: 'desc' } },
+    },
     orderBy: { soldAt: 'desc' },
   });
 
@@ -176,6 +180,7 @@ export default async function SalesPage({
                 <Th className="text-right">Ship</Th>
                 <Th className="text-right">Cost</Th>
                 <Th className="text-right">Profit</Th>
+                <Th className="text-right">Paperwork</Th>
               </tr>
             </thead>
             <tbody>
@@ -228,6 +233,23 @@ export default async function SalesPage({
                         {formatPercent(money.margin, 0)}
                       </span>
                     ) : null}
+                  </Td>
+                  <Td className="text-right">
+                    <SaleAttachments
+                      saleId={sale.id}
+                      label={`${MARKETPLACE_LABELS[sale.marketplace as Marketplace] ?? sale.marketplace} · ${formatDate(sale.soldAt)}${
+                        sale.orderNumber ? ` · ${sale.orderNumber}` : ''
+                      }`}
+                      attachments={sale.attachments.map((a) => ({
+                        id: a.id,
+                        kind: a.kind,
+                        filename: a.filename,
+                        mimeType: a.mimeType,
+                        bytes: a.bytes,
+                        notes: a.notes,
+                        createdAt: a.createdAt.toISOString(),
+                      }))}
+                    />
                   </Td>
                 </tr>
               ))}

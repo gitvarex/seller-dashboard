@@ -56,3 +56,4 @@ public/uploads/*
 # Generated Prisma client
 src/generated
 backups/
+private/
